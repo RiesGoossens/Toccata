@@ -2,12 +2,21 @@
 cmake_policy(SET CMP0207 NEW)
 set(app "${CMAKE_INSTALL_PREFIX}")
 
-execute_process(
-    COMMAND "${windeployqt}" --release
-            --qtpaths "${env_dir}/Library/bin/qtpaths6.exe" --qmldir "${qml_dir}" --no-translations --no-system-d3d-compiler --no-opengl-sw "${app}/Toccata.exe"
-    COMMAND_ERROR_IS_FATAL ANY)
+# The Qt parts that the app loads while running. Add to this list when QML imports something new;
+# the build starts the packaged app, so a missing entry fails there. (windeployqt cannot be used:
+# it does not find its helper programs in conda-forge's folders.)
+set(qt "${env_dir}/Library/lib/qt6")
+file(COPY "${qt}/plugins/platforms/qwindows.dll" DESTINATION "${app}/plugins/platforms")
+file(COPY "${qt}/qml/QtQml" DESTINATION "${app}/qml")
+file(GLOB quick "${qt}/qml/QtQuick/*.*" "${qt}/qml/QtQuick/qmldir")
+file(COPY ${quick} "${qt}/qml/QtQuick/Window" "${qt}/qml/QtQuick/Layouts" "${qt}/qml/QtQuick/Templates"
+    DESTINATION "${app}/qml/QtQuick")
+file(GLOB controls "${qt}/qml/QtQuick/Controls/*.*" "${qt}/qml/QtQuick/Controls/qmldir")
+file(COPY ${controls} "${qt}/qml/QtQuick/Controls/Basic" "${qt}/qml/QtQuick/Controls/impl"
+    DESTINATION "${app}/qml/QtQuick/Controls")
+file(WRITE "${app}/qt.conf" "[Paths]\nPrefix = .\nPlugins = plugins\nQmlImports = qml\n")
 
-# windeployqt copies Qt itself; Qt's own dependencies (ICU, FreeType, ...) come from the environment.
+# The DLLs that all of these need.
 file(GLOB_RECURSE binaries "${app}/*.dll")
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${app}/Toccata.exe"

@@ -12,11 +12,8 @@ install(FILES third_party/miniaudio/LICENSE DESTINATION licenses/miniaudio)
 install(FILES resources/fonts/Bravura-OFL.txt DESTINATION licenses/Bravura)
 install(FILES resources/sounds/strings-LICENSE.txt DESTINATION licenses/SoundFont)
 
-find_program(WINDEPLOYQT NAMES windeployqt6 windeployqt REQUIRED)
 file(TO_CMAKE_PATH "$ENV{CONDA_PREFIX}" env_dir)
 install(CODE "
-    set(windeployqt \"${WINDEPLOYQT}\")
-    set(qml_dir \"${CMAKE_SOURCE_DIR}/src/app/qml\")
     set(env_dir \"${env_dir}\")
 ")
 install(SCRIPT cmake/deploy_windows.cmake)
