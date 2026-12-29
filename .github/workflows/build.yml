@@ -31,6 +31,8 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           locked: true
+          # The cache leaves out the packages' licence files, which the download must include.
+          cache: false
       - run: pixi run test
       - run: pixi run package
       # Start the app the way a user would: from another folder, without the build tools on the path.
