@@ -1,7 +1,6 @@
 # Collects the DLLs that Toccata.exe needs, and their licences.
 cmake_policy(SET CMP0207 NEW)
 set(app "${CMAKE_INSTALL_PREFIX}")
-file(TO_CMAKE_PATH "${env_dir}" env_dir)
 
 execute_process(
     COMMAND "${windeployqt}" --release --qmldir "${qml_dir}" --no-translations
