@@ -1,6 +1,6 @@
 # Collects the DLLs that Toccata.exe needs, and their licences.
 cmake_policy(SET CMP0207 NEW)
-set(app "${CMAKE_INSTALL_PREFIX}")
+get_filename_component(app "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
 
 # The Qt parts that the app loads while running. Add to this list when QML imports something new;
 # the build starts the packaged app, so a missing entry fails there. (windeployqt cannot be used:
@@ -47,7 +47,7 @@ foreach(name vcruntime140.dll vcruntime140_1.dll msvcp140.dll msvcp140_1.dll msv
     unset(runtime)
 endforeach()
 if(missing)
-    message(WARNING "Not found: ${missing}")
+    message(FATAL_ERROR "Not found: ${missing}")
 endif()
 
 # Copy the licences of every package that a shipped DLL came from.
@@ -71,9 +71,15 @@ foreach(package IN LISTS packages)
         if(EXISTS "${folder}/info/licenses")
             file(COPY "${folder}/info/licenses/" DESTINATION "${app}/licenses/${name}")
         else()
-            message(WARNING "No licence files found for ${name}")
+            message(FATAL_ERROR "No licence files found for ${name}")
         endif()
     endif()
 endforeach()
+if(NOT EXISTS "${app}/licenses/qt6-main")
+    message(FATAL_ERROR "The licences of Qt and its libraries were not copied.")
+endif()
+file(GLOB licences RELATIVE "${app}/licenses" "${app}/licenses/*")
+list(JOIN licences " " licences)
+message(STATUS "Licences: ${licences}")
 list(JOIN shipped " " shipped)
 message(STATUS "DLLs next to the app: ${shipped}")
