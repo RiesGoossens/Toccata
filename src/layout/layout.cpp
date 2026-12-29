@@ -9,7 +9,8 @@ namespace toccata {
 namespace {
 
 // SMuFL code points and the glyph sizes of Bravura, in staff spaces.
-constexpr char32_t gClef = 0xE050, cClef = 0xE05C, timeDigit0 = 0xE080, dotSymbol = 0xE1E7;
+constexpr char32_t brace = 0xE000, gClef = 0xE050, gClef8Below = 0xE052, cClef = 0xE05C, fClef = 0xE062;
+constexpr char32_t timeDigit0 = 0xE080, dotSymbol = 0xE1E7, tempoQuarter = 0xECA5;
 constexpr char32_t wholeHead = 0xE0A2, halfHead = 0xE0A3, blackHead = 0xE0A4;
 constexpr char32_t flagUp8th = 0xE240, flagDown8th = 0xE241; // shorter flags follow in pairs
 constexpr char32_t flatSign = 0xE260, naturalSign = 0xE261, sharpSign = 0xE262, doubleSharp = 0xE263,
@@ -51,6 +52,33 @@ char32_t accidentalSymbol(int alter)
     }
 }
 
+// The clef's symbol, and the line it sits on, counted down from the top line.
+std::pair<char32_t, int> clefSymbol(Clef clef)
+{
+    switch (clef) {
+    case Clef::Treble: return {gClef, 3};
+    case Clef::Treble8Below: return {gClef8Below, 3};
+    case Clef::Alto: return {cClef, 2};
+    case Clef::Bass: return {fClef, 1};
+    }
+    return {gClef, 3};
+}
+
+double keyWidth(int fifths)
+{
+    return fifths == 0 ? 0 : std::abs(fifths) * accidentalWidth(fifths > 0 ? 1 : -1) + 0.6;
+}
+
+double numberWidth(int n)
+{
+    double width = 0;
+    for (; n > 0; n /= 10)
+        width += n % 10 == 1 ? 1.336 : 1.736;
+    return width;
+}
+
+double timeWidth(const BarInfo& info) { return std::max(numberWidth(info.beats), numberWidth(info.beatUnit)) + 0.8; }
+
 int flagCount(NoteValue value) { return std::max(0, int(value) - int(NoteValue::Quarter)); }
 
 // Horizontal room for a length of time: longer notes get more, but not in proportion.
@@ -89,6 +117,7 @@ public:
         m_out.width = width;
         m_out.barStart.resize(score.barCount());
         m_out.barEnd.resize(score.barCount());
+        m_out.musicStart.resize(score.barCount());
         for (const BarInfo& info : score.barInfo)
             m_out.barLength.push_back(info.length().toDouble());
     }
@@ -108,8 +137,8 @@ public:
 private:
     double noteY(int staff, const Note& note) const
     {
-        const int middle = middleLine(m_score.staves[staff]->instrument.clef);
-        return (middle - note.pitch().diatonic()) * 0.5 + 2;
+        const Instrument& instrument = m_score.staves[staff]->instrument;
+        return (middleLine(instrument.clef) - instrument.staffPosition(note.pitch())) * 0.5 + 2;
     }
 
     void planBar(int bar)
@@ -180,16 +209,15 @@ private:
         return lowest - 2 > 2 - highest;
     }
 
-    // Beams join flagged notes within one beat.
+    // Beams join flagged notes within one beat. In 6/8 that is a dotted quarter.
     void groupBeams(int staff, int bar, BarPlan& plan)
     {
-        const Fraction beat(1, m_score.barInfo[bar].beatUnit);
+        const std::vector<Fraction> beats = m_score.barInfo[bar].beatStarts();
         int group = 0;
         for (size_t i = 0; i < plan.items.size();) {
             size_t end = i;
             const auto beatOf = [&](const Item& item) {
-                const Fraction beats = item.start / beat;
-                return beats.num() / beats.den();
+                return std::ranges::upper_bound(beats, item.start) - beats.begin();
             };
             const auto beamable = [](const Item& item) {
                 return !item.event->isRest() && flagCount(item.event->duration.value) > 0;
@@ -212,6 +240,63 @@ private:
         }
     }
 
+    bool keyChanges(int bar) const { return bar > 0 && m_score.barInfo[bar].fifths != m_score.barInfo[bar - 1].fifths; }
+    bool timeChanges(int bar) const { return bar > 0 && !m_score.barInfo[bar].sameTime(m_score.barInfo[bar - 1]); }
+
+    // Room for the signatures at the start of a bar. The first bar of a system always shows the key.
+    double signatureWidth(int bar, bool startsSystem) const
+    {
+        const BarInfo& info = m_score.barInfo[bar];
+        double width = 0;
+        if (startsSystem || keyChanges(bar))
+            width += keyWidth(info.fifths);
+        if (keyChanges(bar) && info.fifths == 0)
+            width += std::abs(m_score.barInfo[bar - 1].fifths) * accidentalWidth(0) + 0.6;
+        if (bar == 0 || timeChanges(bar))
+            width += timeWidth(info);
+        return width > 0 && !startsSystem ? width + 0.8 : width;
+    }
+
+    void placeSignatures(int bar, bool startsSystem, double x, const std::vector<double>& tops)
+    {
+        const BarInfo& info = m_score.barInfo[bar];
+        if (!startsSystem)
+            x += 0.8;
+        // Heights above the middle line in the treble clef, in the order that they are written.
+        static constexpr int sharps[] = {4, 1, 5, 2, -1, 3, 0};
+        static constexpr int flats[] = {0, 3, -1, 2, -2, 1, -3};
+        const auto accidentals = [&](int fifths, int alter) {
+            for (int i = 0; i < std::abs(fifths); ++i) {
+                for (int staff = 0; staff < m_score.staffCount(); ++staff) {
+                    const Clef clef = m_score.staves[staff]->instrument.clef;
+                    const int lower = clef == Clef::Alto ? 1 : clef == Clef::Bass ? 2 : 0;
+                    const int height = (fifths > 0 ? sharps : flats)[i] - lower;
+                    glyph(accidentalSymbol(alter), {x, tops[staff] + 2 - height * 0.5});
+                }
+                x += accidentalWidth(alter);
+            }
+            if (fifths != 0)
+                x += 0.6;
+        };
+        if (keyChanges(bar) && info.fifths == 0)
+            accidentals(m_score.barInfo[bar - 1].fifths, 0);
+        if (startsSystem || keyChanges(bar))
+            accidentals(info.fifths, info.fifths > 0 ? 1 : -1);
+        if (bar > 0 && !timeChanges(bar))
+            return;
+        const double width = timeWidth(info) - 0.8;
+        const auto number = [&](int n, double y) {
+            double right = x + (width + numberWidth(n)) / 2;
+            for (; n > 0; n /= 10) {
+                right -= numberWidth(n % 10 == 0 ? 2 : n % 10); // a zero is as wide as a two
+                for (double top : tops)
+                    glyph(timeDigit0 + char32_t(n % 10), {right, top + y});
+            }
+        };
+        number(info.beats, 1);
+        number(info.beatUnit, 3);
+    }
+
     double naturalWidth(int bar) const
     {
         double width = 1.2;
@@ -225,24 +310,37 @@ private:
         size_t longest = 0;
         for (const StaffPtr& staff : m_score.staves)
             longest = std::max(longest, staff->instrument.name.size());
-        return 1.0 * double(longest) + 1;
+        const bool braces = std::ranges::any_of(m_score.staves, [](const StaffPtr& s) { return s->instrument.twoStaves; });
+        return 1.0 * double(longest) + (braces ? 2.2 : 1);
     }
 
     void breakIntoSystems()
     {
         double top = topMargin;
+        if (!m_score.title.empty())
+            m_out.labels.push_back({m_score.title, {m_out.width / 2, top - 0.5}, Label::Center, 4});
+        if (!m_score.composer.empty())
+            m_out.labels.push_back({m_score.composer, {m_out.width - pageMargin, top + 2}, Label::Right, 2.1});
+        if (!m_score.title.empty() || !m_score.composer.empty())
+            top += 6;
         const double right = m_out.width - pageMargin;
         for (int first = 0; first < m_score.barCount();) {
             const bool isFirst = first == 0;
             const double left = pageMargin + (isFirst ? labelWidth() : 0);
-            const double musicStart = left + 4.2 + (isFirst ? 2.8 : 0);
+            const double musicStart = left + 4 + signatureWidth(first, true);
             const double room = std::max(10.0, right - musicStart);
             double natural = 0;
             int last = first;
-            while (last < m_score.barCount() && (last == first || natural + naturalWidth(last) <= room))
+            double signatures = 0;
+            while (last < m_score.barCount()) {
+                const double extra = last == first ? 0 : signatureWidth(last, false);
+                if (last > first && signatures + extra + natural + naturalWidth(last) > room)
+                    break;
+                signatures += extra;
                 natural += naturalWidth(last++);
+            }
             // Fill the line, but leave a short last line short.
-            double stretch = room / natural;
+            double stretch = (room - signatures) / natural;
             if (last == m_score.barCount() || stretch < 1)
                 stretch = std::min(stretch, 1.35);
             placeSystem(first, last, left, musicStart, stretch, top);
@@ -286,7 +384,8 @@ private:
             const Reach reach = reachOf(staff, first, last);
             if (staff == 0) {
                 // `top` already leaves the usual margin above the staff.
-                top += std::max(0.0, reach.above + clearance - topMargin);
+                // The first system has the tempo above it.
+                top += std::max(0.0, reach.above + clearance + (first == 0 ? 2.5 : 0) - topMargin);
                 tops.push_back(top);
             } else {
                 tops.push_back(tops.back() + staffHeight
@@ -303,6 +402,11 @@ private:
         double x = musicStart;
         for (int bar = first; bar < last; ++bar) {
             m_out.barStart[bar] = x;
+            if (bar > first) {
+                placeSignatures(bar, false, x, tops);
+                x += signatureWidth(bar, false);
+            }
+            m_out.musicStart[bar] = x;
             const double barWidth = naturalWidth(bar) * stretch;
             double at = x + 1.2;
             double fixed = 1.2;
@@ -333,17 +437,35 @@ private:
         if (staves > 1)
             line({left, top}, {left, bottom}, 0.16);
         if (first > 0)
-            m_out.labels.push_back({std::to_string(first + 1), {left, top - 2.2}, false, 1.8});
+            m_out.labels.push_back({std::to_string(first + 1), {left, top - 2.2}, Label::Left, 1.8});
+        placeSignatures(first, true, left + 4, tops);
+        if (first == 0) {
+            const double y = std::min(top - 2.6, m_out.systems.back().highest - 1);
+            glyph(tempoQuarter, {left, y});
+            m_out.labels.push_back({"= " + std::to_string(int(std::lround(m_score.quartersPerMinute))),
+                                    {left + 1.8, y}, Label::Left, 1.9});
+        }
         for (int staff = 0; staff < staves; ++staff) {
             const double y = staffTop(staff);
             for (int i = 0; i < 5; ++i)
                 line({left, y + i}, {x, y + i}, 0.13);
-            const bool treble = m_score.staves[staff]->instrument.clef == Clef::Treble;
-            glyph(treble ? gClef : cClef, {left + 0.7, y + (treble ? 3 : 2)});
+            const Instrument& instrument = m_score.staves[staff]->instrument;
+            const auto [symbol, clefLine] = clefSymbol(instrument.clef);
+            glyph(symbol, {left + 0.7, y + clefLine});
+            // The staves of one instrument share a brace and a name.
+            int lastOfPart = staff;
+            while (lastOfPart + 1 < staves && m_score.staves[lastOfPart + 1]->part == m_score.staves[staff]->part)
+                ++lastOfPart;
+            if (staff > 0 && m_score.staves[staff - 1]->part == m_score.staves[staff]->part)
+                continue;
+            const double partBottom = staffTop(lastOfPart) + staffHeight;
+            if (lastOfPart > staff) {
+                const double scale = (partBottom - y) / 4;
+                m_out.glyphs.push_back({brace, {left - 0.3 - 0.28 * scale, partBottom}, 0, scale});
+            }
             if (first == 0) {
-                glyph(timeDigit0 + m_score.barInfo[0].beats, {left + 4.2, y + 1});
-                glyph(timeDigit0 + m_score.barInfo[0].beatUnit, {left + 4.2, y + 3});
-                m_out.labels.push_back({m_score.staves[staff]->instrument.name, {left - 1, y + 2.7}, true, 2.1});
+                m_out.labels.push_back({instrument.name, {left - (lastOfPart > staff ? 2.2 : 1), (y + partBottom) / 2 + 0.7},
+                                        Label::Right, 2.1});
             }
         }
     }
@@ -353,7 +475,7 @@ private:
         BarPlan& plan = m_plans[bar][staff];
         const double barEnd = m_out.barEnd[bar];
         if (plan.items.empty()) {
-            const double x = (m_out.barStart[bar] + barEnd) / 2 - 0.56;
+            const double x = (m_out.musicStart[bar] + barEnd) / 2 - 0.56;
             glyph(wholeRest, {x, top + 1});
             m_out.slots.push_back({staff, {bar, 0}, system, x, barEnd, top});
             return;
@@ -572,7 +694,7 @@ private:
         }
     }
 
-    void glyph(char32_t symbol, Point at, Id event = 0) { m_out.glyphs.push_back({symbol, at, event}); }
+    void glyph(char32_t symbol, Point at, Id event = 0) { m_out.glyphs.push_back({symbol, at, event, 1}); }
     void line(Point from, Point to, double width) { m_out.lines.push_back({from, to, width}); }
 
     const Score& m_score;
@@ -593,6 +715,55 @@ const Slot* Layout::slotAt(int staff, Moment at) const
     return &*std::prev(after);
 }
 
+std::optional<Layout::Hit> Layout::hitTest(Point p) const
+{
+    // How far a point is outside a stretch from `from` to `to`.
+    const auto outside = [](double v, double from, double to) { return std::max({from - v, v - to, 0.0}); };
+    constexpr double reach = 7; // room for notes on ledger lines
+    int system = -1;
+    Hit hit;
+    double nearest = reach;
+    double top = 0;
+    for (int s = 0; s < int(systems.size()); ++s) {
+        for (int staff = 0; staff < int(systems[s].staffTops.size()); ++staff) {
+            const double y = systems[s].staffTops[staff];
+            const double away = outside(p.y, y, y + 4);
+            if (away < nearest) {
+                nearest = away;
+                system = s;
+                hit.staff = staff;
+                top = y;
+            }
+        }
+    }
+    if (system < 0)
+        return std::nullopt;
+    const System& s = systems[system];
+    if (outside(p.x, barStart[s.firstBar] - 8, barEnd[s.lastBar] + 3) > 0)
+        return std::nullopt;
+    int bar = s.firstBar;
+    while (bar < s.lastBar && p.x >= barEnd[bar])
+        ++bar;
+    // Between two notes, the nearer one; a little to the right, because `x` is a note's left edge.
+    const Slot* found = slotAt(hit.staff, {bar, 0});
+    for (const Slot* next = found + 1; next < slots.data() + slots.size(); ++next) {
+        if (next->staff != hit.staff || next->at.bar != bar || p.x < std::max(next->x - 0.8, (next[-1].x + next->x) / 2 + 0.4))
+            break;
+        found = next;
+    }
+    hit.at = found->at;
+    hit.fromMiddle = int(std::lround((top + 2 - p.y) * 2));
+    // The inverse of xAt, which never runs backwards.
+    double low = 0;
+    double high = 1;
+    for (int i = 0; i < 24; ++i) {
+        const double middle = (low + high) / 2;
+        (xAt(bar, middle * barLength[bar]) <= p.x - 0.6 ? low : high) = middle;
+    }
+    hit.time = low * barLength[bar];
+    return hit;
+}
+
 int Layout::systemOf(int bar) const
 {
     for (int i = 0; i < int(systems.size()); ++i) {
@@ -606,14 +777,18 @@ double Layout::xAt(Moment at) const
 {
     if (at.bar >= int(barStart.size()))
         return barEnd.empty() ? 0 : barEnd.back();
+    return xAt(at.bar, at.offset.toDouble());
+}
+
+double Layout::xAt(int bar, double target) const
+{
     // The nearest known columns on either side, from any staff. A centred whole-bar rest is not one.
-    const double target = at.offset.toDouble();
     double fromTime = 0;
-    double fromX = barStart[at.bar] + 1.2;
-    double toTime = barLength[at.bar];
-    double toX = barEnd[at.bar];
+    double fromX = musicStart[bar] + 1.2;
+    double toTime = barLength[bar];
+    double toX = barEnd[bar];
     for (const Slot& slot : slots) {
-        if (slot.at.bar != at.bar)
+        if (slot.at.bar != bar)
             continue;
         const double time = slot.at.offset.toDouble();
         if (time <= target && time > fromTime) {

@@ -1,9 +1,12 @@
 #include "helpers.h"
+#include "model/edit.h"
+#include "model/instruments.h"
 #include "playback/synth.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <set>
 
 using namespace toccata;
 using Catch::Approx;
@@ -17,6 +20,10 @@ double loudness(const std::vector<float>& samples, double from, double to)
     for (size_t i = a; i < b; ++i)
         sum += double(samples[i]) * samples[i];
     return std::sqrt(sum / double(b - a));
+}
+std::string readSound(int program)
+{
+    return readFile(TOCCATA_RESOURCES "/sounds/gm" + std::to_string(program) + ".sf3");
 }
 }
 
@@ -43,27 +50,53 @@ TEST_CASE("Playing from the middle leaves out earlier notes")
     CHECK(makeSequence(s.editor.score(), {1, 0}).notes.size() == 2);
 }
 
-TEST_CASE("The violin and viola sounds are heard at the right time")
+TEST_CASE("Every instrument is heard at the right time")
 {
-    const std::string font = readFile(TOCCATA_RESOURCES "/sounds/strings.sf3");
-    Session s;
-    s.editor.doc.score.quartersPerMinute = 60;
-    s.keys("I 5 R C");
-    for (int staff = 0; staff < 2; ++staff) {
-        Sequence q = makeSequence(s.editor.score());
-        for (PlayedNote& note : q.notes)
-            note.staff = staff;
-        Synth synth(std::span(font.data(), font.size()));
-        synth.start(std::move(q), 0);
-        std::vector<float> samples(size_t(Synth::sampleRate) * 2 * 4);
+    std::set<int> programs;
+    for (const Instrument& instrument : allInstruments()) {
+        if (!programs.insert(instrument.midiProgram).second)
+            continue; // the voices share a sound
+        INFO(instrument.name);
+        Score score = makeScore({instrument}, 1);
+        score.quartersPerMinute = 60;
+        const int middle = instrument.soundingPosition(middleLine(instrument.clef));
+        score = writeEvent(score, 0, 0, {0, {1, 4}}, {1, 4}, {{Pitch::fromDiatonic(middle), false}});
+        Synth synth(readSound);
+        synth.start(makeSequence(score), 0);
+        std::vector<float> samples(size_t(Synth::sampleRate) * 2 * 5);
         for (size_t done = 0; done < samples.size(); done += 1024)
             synth.render(samples.data() + done, int(std::min<size_t>(1024, samples.size() - done) / 2));
-        INFO("staff " << staff);
         CHECK(loudness(samples, 0, 0.95) < 1e-4);
         CHECK(loudness(samples, 1.2, 1.9) > 0.005);
-        CHECK(loudness(samples, 3.5, 4) < loudness(samples, 1.2, 1.9) / 10);
+        CHECK(loudness(samples, 4, 5) < loudness(samples, 1.2, 1.9) / 10);
         CHECK(synth.finished());
         for (float sample : samples)
             REQUIRE(std::abs(sample) <= 1.0f);
     }
+}
+
+TEST_CASE("Many instruments together do not overload the sound")
+{
+    std::vector<Instrument> all = allInstruments();
+    Score score = makeScore(all, 1);
+    for (int staff = 0; staff < score.staffCount(); ++staff) {
+        const Instrument& i = score.staves[staff]->instrument;
+        const int middle = i.soundingPosition(middleLine(i.clef));
+        score = writeEvent(score, staff, 0, {0, 0}, {1, 1},
+                           {{Pitch::fromDiatonic(middle)}, {Pitch::fromDiatonic(middle + 2)}, {Pitch::fromDiatonic(middle + 4)}});
+    }
+    Synth synth(readSound);
+    synth.start(makeSequence(score), 0);
+    std::vector<float> samples(size_t(Synth::sampleRate) * 2 * 2);
+    synth.render(samples.data(), int(samples.size() / 2));
+    for (float sample : samples)
+        REQUIRE(std::abs(sample) <= 1.0f);
+}
+
+TEST_CASE("A missing sound is an error, not a crash")
+{
+    Session s;
+    s.keys("I C");
+    Synth synth([](int) { return std::string(); });
+    CHECK_THROWS_AS(synth.start(makeSequence(s.editor.score()), 0), std::runtime_error);
 }

@@ -20,8 +20,32 @@ Score withBarCount(const Score& score, int count);
 Score writeEvent(const Score& score, int staff, int voice, Moment at, Fraction length,
                  const std::vector<NewNote>& notes);
 
-// Copies `source` over what is at `to`, for all voices. The copy gets its own IDs.
+// Copies `source` over what is at `to`, for all voices and staves. The copy gets its own IDs.
+// Staves that would fall below the last one are left out.
 Score copyRange(const Score& score, const Range& source, int toStaff, Moment to);
+// The same, from another score or an older version.
+Score pasteRange(const Score& score, const Score& from, const Range& source, int toStaff, Moment to);
+
+// Turns everything in a range into rests.
+Score clearRange(const Score& score, const Range& range);
+
+// Adds empty bars before `bar`, or removes bars, on every staff. One bar always remains.
+Score insertBars(const Score& score, int bar, int count);
+Score removeBars(const Score& score, int first, int end);
+
+// Changes the key signature of the bars from `first` up to `end`. The notes keep their pitch.
+Score withKey(const Score& score, int first, int end, int fifths);
+
+// Changes the time signature of the bars from `first` up to `end` and moves the barlines. Notes keep
+// their pitch and length; those that now cross a barline are split and tied. The number of bars can change.
+Score withTime(const Score& score, int first, int end, int beats, int beatUnit);
+
+// Removes ties that do not lead to the same pitch.
+Score withoutBrokenTies(const Score& score);
+
+// Ties the event at a moment to the next one where they share pitches, or removes the ties.
+// nullopt if there is nothing to tie.
+std::optional<Score> toggleTie(const Score& score, int staff, int voice, Moment at);
 
 // Changes every pitch in a range.
 Score mapPitches(const Score& score, const Range& range,

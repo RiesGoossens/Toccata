@@ -3,6 +3,7 @@
 #include "tsf/tsf.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace toccata {
@@ -11,29 +12,50 @@ constexpr double fadeOut = 1.0;
 constexpr float velocity = 0.75f;
 // Repeated notes need a small gap, or they sound like one.
 constexpr double gap = 0.02;
+
+// Leaves normal levels alone and bends loud peaks, so that many instruments together do not crackle.
+float limited(float sample)
+{
+    constexpr float knee = 0.7f;
+    const float size = std::abs(sample);
+    if (size <= knee)
+        return sample;
+    return std::copysign(knee + (1 - knee) * std::tanh((size - knee) / (1 - knee)), sample);
+}
 }
 
-Synth::Synth(std::span<const char> soundFont)
-    : m_tsf(tsf_load_memory(soundFont.data(), int(soundFont.size())), tsf_close)
-{
-    if (!m_tsf)
-        throw std::runtime_error("The SoundFont could not be read.");
-    tsf_set_output(m_tsf.get(), TSF_STEREO_INTERLEAVED, sampleRate, -6);
-    // Allocated now, because the audio thread must not allocate memory.
-    tsf_set_max_voices(m_tsf.get(), 256);
-}
+Synth::Synth(SoundSource source) : m_source(std::move(source)) {}
 
 Synth::~Synth() = default;
 
 void Synth::start(Sequence sequence, double fromSeconds)
 {
-    tsf_reset(m_tsf.get());
     m_changes.clear();
+    std::erase_if(m_sounds, [&](const auto& sound) {
+        return std::ranges::find(sequence.programs, sound.first) == sequence.programs.end();
+    });
+    for (int staff = 0; staff < int(sequence.programs.size()); ++staff) {
+        const int program = sequence.programs[staff];
+        auto found = m_sounds.find(program);
+        if (found == m_sounds.end()) {
+            const std::string data = m_source(program);
+            Sound sound(tsf_load_memory(data.data(), int(data.size())), tsf_close);
+            if (!sound)
+                throw std::runtime_error("The sound of an instrument could not be read.");
+            tsf_set_output(sound.get(), TSF_STEREO_INTERLEAVED, sampleRate, -6);
+            // Allocated now, because the audio thread must not allocate memory.
+            tsf_set_max_voices(sound.get(), 128);
+            found = m_sounds.emplace(program, std::move(sound)).first;
+        }
+    }
+    for (auto& [program, sound] : m_sounds)
+        tsf_reset(sound.get());
     for (int staff = 0; staff < int(sequence.programs.size()); ++staff)
-        tsf_channel_set_presetnumber(m_tsf.get(), staff, sequence.programs[staff], 0);
+        tsf_channel_set_presetnumber(m_sounds.at(sequence.programs[staff]).get(), staff, sequence.programs[staff], 0);
     for (const PlayedNote& note : sequence.notes) {
-        m_changes.push_back({note.start, true, note.staff, note.key});
-        m_changes.push_back({std::max(note.start, note.end - gap), false, note.staff, note.key});
+        tsf* sound = m_sounds.at(sequence.programs[note.staff]).get();
+        m_changes.push_back({note.start, true, sound, note.staff, note.key});
+        m_changes.push_back({std::max(note.start, note.end - gap), false, sound, note.staff, note.key});
     }
     std::ranges::stable_sort(m_changes, [](const Change& a, const Change& b) {
         return a.time != b.time ? a.time < b.time : a.on < b.on;
@@ -52,15 +74,19 @@ void Synth::render(float* samples, int frames)
             const int wait = int((change.time - m_position) * sampleRate);
             if (wait <= 0) {
                 if (change.on)
-                    tsf_channel_note_on(m_tsf.get(), change.staff, change.key, velocity);
+                    tsf_channel_note_on(change.sound, change.channel, change.key, velocity);
                 else
-                    tsf_channel_note_off(m_tsf.get(), change.staff, change.key);
+                    tsf_channel_note_off(change.sound, change.channel, change.key);
                 ++m_next;
                 continue;
             }
             block = std::min(block, wait);
         }
-        tsf_render_float(m_tsf.get(), samples, block, 0);
+        std::fill_n(samples, 2 * block, 0.0f);
+        for (auto& [program, sound] : m_sounds)
+            tsf_render_float(sound.get(), samples, block, 1);
+        for (int i = 0; i < 2 * block; ++i)
+            samples[i] = limited(samples[i]);
         samples += 2 * block;
         frames -= block;
         m_position += double(block) / sampleRate;

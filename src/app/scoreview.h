@@ -30,6 +30,10 @@ Q_SIGNALS:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void hoverMoveEvent(QHoverEvent* event) override;
+    void hoverLeaveEvent(QHoverEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void geometryChange(const QRectF& now, const QRectF& before) override;
 
@@ -41,12 +45,20 @@ private:
     void scrollTo(double top);
     void paintSelection(QPainter& painter) const;
     void paintCursor(QPainter& painter) const;
+    void paintNextNote(QPainter& painter) const;
+    std::optional<Layout::Hit> hitAt(QPointF position) const;
+    // Where a click would write a note.
+    Moment writePlace(const Layout::Hit& hit) const;
+    void placeCursor(QPointF position, bool extend);
 
     Controller* m_controller = nullptr;
     Layout m_layout;
     double m_scroll = 0; // in staff spaces
     QRectF m_playMarker;
     QTimer m_playTimer;
+    std::optional<QPointF> m_pointer; // while the mouse is in use over the score
+    QPointF m_pressed;
+    bool m_dragging = false;
 };
 
 } // namespace toccata

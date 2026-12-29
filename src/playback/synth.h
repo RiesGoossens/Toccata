@@ -1,21 +1,28 @@
 #pragma once
 #include "playback/sequence.h"
 
+#include <functional>
+#include <map>
 #include <memory>
-#include <span>
+#include <string>
 
 struct tsf;
 
 namespace toccata {
 
-// Plays a Sequence with a SoundFont, one block of samples at a time.
+// Finds the SoundFont file with a MIDI program's sound.
+using SoundSource = std::function<std::string(int program)>;
+
+// Plays a Sequence with SoundFonts, one block of samples at a time.
 class Synth {
 public:
     static constexpr int sampleRate = 44100;
 
-    explicit Synth(std::span<const char> soundFont); // throws std::runtime_error if it cannot be read
+    explicit Synth(SoundSource source);
     ~Synth();
 
+    // Loads the sounds that the sequence needs and lets go of the others. Throws std::runtime_error
+    // if a sound cannot be read.
     void start(Sequence sequence, double fromSeconds);
     // Fills interleaved stereo samples. Must not run at the same time as start().
     void render(float* samples, int frames);
@@ -27,11 +34,14 @@ private:
     struct Change {
         double time;
         bool on;
-        int staff;
+        tsf* sound;
+        int channel;
         int key;
     };
+    using Sound = std::unique_ptr<tsf, void (*)(tsf*)>;
 
-    std::unique_ptr<tsf, void (*)(tsf*)> m_tsf;
+    SoundSource m_source;
+    std::map<int, Sound> m_sounds; // by MIDI program
     std::vector<Change> m_changes;
     size_t m_next = 0;
     double m_position = 0;

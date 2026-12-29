@@ -2,9 +2,22 @@
 
 namespace toccata {
 
-Editor::Editor(Score score, Transport* transport) : transport(transport)
+Editor::Editor(Score score, Transport* transport, FileActions* files) : transport(transport), files(files)
 {
     doc.score = std::move(score);
+}
+
+void Editor::open(Score score)
+{
+    if (transport)
+        transport->stop();
+    doc = {};
+    doc.score = std::move(score);
+    mode = Mode::Edit;
+    inputAccidental.reset();
+    anchor.reset();
+    m_undo.clear();
+    m_redo.clear();
 }
 
 Moment Editor::currentMoment() const
@@ -47,7 +60,7 @@ std::string Editor::describePosition() const
 {
     static const char* const names[] = {"whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
     const Moment at = currentMoment();
-    std::string out = score().staves[doc.staff]->instrument.name;
+    std::string out = score().staffName(doc.staff);
     if (at.bar >= score().barCount())
         return out + ", end of score";
     out += ", bar " + std::to_string(at.bar + 1);
@@ -56,9 +69,9 @@ std::string Editor::describePosition() const
         return out + ", empty bar";
     out += ",";
     for (const Note& note : event->notes)
-        out += " " + note.pitch().name();
-    for (int i = 0; i < event->duration.dots; ++i)
-        out += " dotted";
+        out += " " + score().staves[doc.staff]->instrument.written(note.pitch()).name();
+    if (event->duration.dots)
+        out += event->duration.dots > 1 ? " double-dotted" : " dotted";
     out += std::string(" ") + names[int(event->duration.value)];
     return out + (event->isRest() ? " rest" : event->notes.size() > 1 ? " chord" : " note");
 }

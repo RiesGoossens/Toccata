@@ -4,7 +4,7 @@
 namespace toccata {
 
 struct Hint {
-    std::string keys;
+    std::vector<std::string> keys; // each can be pressed, unless it stands for several ("1-9")
     std::string label;
 };
 
@@ -15,6 +15,9 @@ public:
 
     // Handles one key, named as in the key map.
     void press(const std::string& key);
+
+    // Runs a command that does not come from a key, such as one from a menu or the mouse.
+    void run(const std::string& command, const Args& args = {});
 
     // The question being asked, if any. The window shows a text box and calls submit or cancel.
     PromptKind prompt() const { return m_prompt; }

@@ -1,13 +1,15 @@
 """Copy chosen presets of an SF2/SF3 SoundFont into a new, smaller file.
 
-Usage: python subset_soundfont.py IN OUT BANK:PROGRAM [BANK:PROGRAM ...]
+Usage: python subset_soundfont.py IN OUT BANK:PROGRAM [BANK:PROGRAM ...] [--velocity N]
+
+With --velocity, only the loudness layers that play at that MIDI velocity are kept.
 """
+import argparse
 import struct
-import sys
 
 SIZES = {"phdr": 38, "pbag": 4, "pmod": 10, "pgen": 4,
          "inst": 22, "ibag": 4, "imod": 10, "igen": 4, "shdr": 46}
-GEN_INSTRUMENT, GEN_SAMPLE = 41, 53
+GEN_INSTRUMENT, GEN_VELOCITY_RANGE, GEN_SAMPLE = 41, 44, 53
 SF3_COMPRESSED = 0x10
 
 
@@ -25,7 +27,7 @@ def chunk(name, body):
     return name.encode() + struct.pack("<I", len(body)) + body + b"\0" * (len(body) & 1)
 
 
-def main(src, dst, wanted):
+def main(src, dst, wanted, velocity=None):
     data = open(src, "rb").read()
     info, smpl_at, tables = b"", 0, {}
     for _, at, size in chunks(data, 12, len(data)):
@@ -68,9 +70,16 @@ def main(src, dst, wanted):
             g0, m0 = struct.unpack("<HH", tables[prefix + "bag"][z])
             g1, m1 = struct.unpack("<HH", tables[prefix + "bag"][z + 1])
             gens = []
+            silent = False
             for rec in tables[prefix + "gen"][g0:g1]:
                 op, amount = struct.unpack("<HH", rec)
+                if op == GEN_VELOCITY_RANGE and velocity is not None:
+                    silent = not (amount & 0xff) <= velocity <= (amount >> 8)
+                if silent:
+                    break
                 gens.append(struct.pack("<HH", op, resolve(amount) if op == link_gen else amount))
+            if silent:
+                continue
             out[prefix + "bag"].append(struct.pack("<HH", len(out[prefix + "gen"]), len(out[prefix + "mod"])))
             out[prefix + "gen"] += gens
             out[prefix + "mod"] += tables[prefix + "mod"][m0:m1]
@@ -121,5 +130,11 @@ def main(src, dst, wanted):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2],
-         {tuple(int(n) for n in a.split(":")) for a in sys.argv[3:]})
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source")
+    parser.add_argument("target")
+    parser.add_argument("presets", nargs="+", metavar="BANK:PROGRAM")
+    parser.add_argument("--velocity", type=int)
+    args = parser.parse_args()
+    main(args.source, args.target,
+         {tuple(int(n) for n in p.split(":")) for p in args.presets}, args.velocity)

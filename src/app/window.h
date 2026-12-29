@@ -9,7 +9,7 @@ namespace toccata {
 // The main window with everything behind it.
 class Window {
 public:
-    explicit Window(bool silent);
+    explicit Window(AppOptions options);
 
     Controller& controller() { return m_controller; }
     QQuickWindow* window() const { return m_window; }

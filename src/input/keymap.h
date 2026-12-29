@@ -26,10 +26,13 @@ public:
     const Binding* find(const std::string& mode, const std::string& keys) const;
     // Whether some binding starts with these keys and continues.
     bool isPrefix(const std::string& mode, const std::string& keys) const;
+    // Labels for the first keys of sequences, such as "Q".
+    std::vector<std::pair<std::string, std::string>> sequenceHints(const std::string& mode) const;
     const std::vector<Binding>& all() const { return m_bindings; }
 
 private:
     std::vector<Binding> m_bindings;
+    std::vector<Binding> m_sequences; // only mode, keys and hint are used
 };
 
 } // namespace toccata

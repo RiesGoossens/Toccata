@@ -2,10 +2,11 @@
 
 A music notation program that you can run entirely from the keyboard. Write music as fast as you can think it.
 
-This is an early version: you can write notes, repeat them, send them to another instrument, transpose
-and listen. **It cannot save yet, so closing it loses your music.**
+This is an early version. You can write for strings, flute, oboe, bassoon, piano and voices, and copy, repeat,
+send to another instrument, transpose, listen and save. If the app or the computer crashes, it offers your
+unsaved work the next time you start it.
 
-![A melody for violin, copied to viola an octave lower](docs/screenshot.png)
+![A score for piano and cello in D major](docs/screenshot.png)
 
 ## Try it on Windows
 
@@ -15,14 +16,16 @@ and listen. **It cannot save yet, so closing it loses your music.**
 
 ## First melody
 
-1. `I`, then `5 C D E F 6 G G` and so on for 8 bars, then `Esc`
-2. `G` `1` `Enter` goes back to bar 1
-3. `R` `8` `M` repeats the 8 bars
-4. `S` `8` `M`, type `vio`, `Enter` sends a copy to the viola
-5. `T`, type `-8`, `Enter` moves it down an octave
-6. `Space` plays
+1. `N` for a new score, then `Ctrl+Enter` to take violin and viola
+2. `I`, then `5 C D E F 6 G G` and so on for 8 bars, then `Esc`
+3. `G` `1` `Enter` goes back to bar 1
+4. `R` `8` `M` repeats the 8 bars
+5. `S` `8` `M`, type `vio`, `Enter` sends a copy to the viola
+6. `T`, type `-8`, `Enter` moves it down an octave
+7. `Space` plays
+8. `Ctrl+S` saves
 
-The bar at the bottom of the window shows which keys you can press next.
+The bar at the bottom of the window shows which keys you can press next. You can also click them.
 
 ## Keys
 
@@ -32,17 +35,23 @@ The full list is in [`resources/keymaps/default.json`](resources/keymaps/default
 |---|---|
 | `Space` | Play / stop |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New, open, save, save as |
+| `Shift+K` / `Shift+T` | Key signature (`D`, `Bb`, `F#m`), time signature (`3/4`) |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Delete` | Copy, cut, paste, delete the selection or note |
+| `Ctrl+B` / `Ctrl+Delete` | Insert / remove bars on every staff |
 | `←` / `→` | Previous / next note |
-| `↑` / `↓`, with `Ctrl` | Pitch by a step, by an octave |
+| `↑` / `↓`, with `Shift`, with `Ctrl` | Pitch by a step, a semitone, an octave |
 | `Ctrl+←` / `Ctrl+→` | Previous / next bar |
 | `Alt+↑` / `Alt+↓` | Staff above / below |
+| `Shift` with `←` `→`, `Ctrl+←` `→` or `Alt+↑` `↓` | Select |
 
 | Write mode (`I`) | |
 |---|---|
 | `A`–`G`, with `Shift` | Enter a note, add a note to the chord |
 | `2`–`7` | 32nd, 16th, 8th, quarter, half, whole |
-| `R` / `.` | Rest / dot (press the dot before the note) |
-| `-` `=` `0` | Flat, sharp, natural for the next note |
+| `R` / `.` | Rest / dot, twice for a double dot (press the dot before the note) |
+| `T` | The same note again, tied |
+| `-` `=` `0` | Flat, sharp, natural for the next note; twice for double flat or sharp |
 | `H` / `L`, `J` / `K` | Previous / next note, octave down / up |
 | `Esc` | Back to edit mode |
 
@@ -50,14 +59,19 @@ The full list is in [`resources/keymaps/default.json`](resources/keymaps/default
 |---|---|
 | `H` / `L`, `B` / `W`, `J` / `K` | Move by note, bar, staff |
 | `G` | Go to bar |
+| `V` | Select: every movement extends the selection until `Esc` |
+| `Y`, `P`, `D` | Copy, paste, delete |
 | `R`, `S`, `T` | Repeat, send to an instrument, transpose |
-| `Q` then `2`–`7` or `.` | Change the length of a note |
+| `.` | Do the last action again |
+| `Q` then `2`–`7`, `.` or `T` | Change the length of a note, dot it, tie it to the next |
 | `-` `=` `0` | Flat, sharp, natural |
 
-After `R`, `S` or `T`, type a count and then `N` (notes), `M` (bars) or `A` (whole staff). With a
+After `Y`, `D`, `R`, `S` or `T`, type a count and then `N` (notes), `M` (bars) or `A` (whole staff). With a
 selection they act at once.
 
-Number pad, in both modes: `2`–`7` note length, `8` flat, `9` sharp, `1` natural, `0` rest, `.` dot.
+Number pad, in both modes: `2`–`7` note length, `8` flat, `9` sharp, `1` natural, `0` rest, `.` dot, `Enter` tie.
+
+Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note.
 
 ## Build it yourself
 
@@ -76,9 +90,9 @@ pixi run test
 
 ## How it is organised
 
-`src/model` holds the score, `src/commands` everything you can do to it, `src/input` turns keys into
+`src/model` holds the score, `src/files` reads and writes it, `src/commands` everything you can do to it, `src/input` turns keys into
 commands, `src/layout` places the symbols, `src/render` paints them, `src/playback` plays, `src/platform`
-hides differences between systems, and `src/app` is the window. The first four do not use Qt.
+hides differences between systems, and `src/app` is the window. The first five do not use Qt.
 
 An edit never changes a score in place: it makes a new one that shares every untouched bar with the old
 one. Undo simply goes back to the earlier score.

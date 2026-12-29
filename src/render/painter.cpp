@@ -15,7 +15,7 @@ QRawFont& musicFont()
     return font;
 }
 
-void paintGlyph(QPainter& painter, char32_t symbol, QPointF at)
+void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
 {
     // Outlines rather than text: they scale smoothly and do not depend on the system's text engine.
     static QHash<char32_t, QPainterPath> cache;
@@ -27,7 +27,10 @@ void paintGlyph(QPainter& painter, char32_t symbol, QPointF at)
         const QPainterPath outline = glyphs.isEmpty() ? QPainterPath() : musicFont().pathForGlyph(glyphs.front());
         path = cache.insert(symbol, QTransform::fromScale(scale, scale).map(outline));
     }
-    painter.fillPath(path->translated(at), painter.brush());
+    if (size == 1)
+        painter.fillPath(path->translated(at), painter.brush());
+    else
+        painter.fillPath((QTransform::fromScale(size, size) * QTransform::fromTranslate(at.x(), at.y())).map(*path), painter.brush());
 }
 
 } // namespace
@@ -68,7 +71,7 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
         painter.drawPath(path);
     }
     for (const Glyph& g : layout.glyphs)
-        paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y));
+        paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y), g.scale);
 
     painter.setPen(colors.ink);
     for (const Label& l : layout.labels) {
@@ -80,7 +83,8 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
         painter.scale(1 / zoom, 1 / zoom);
         painter.setFont(font);
         const QString text = QString::fromStdString(l.text);
-        const double width = l.alignRight ? QFontMetricsF(font).horizontalAdvance(text) : 0;
+        const double part = l.align == Label::Left ? 0 : l.align == Label::Center ? 0.5 : 1;
+        const double width = part * QFontMetricsF(font).horizontalAdvance(text);
         painter.drawText(QPointF(l.at.x * zoom - width, l.at.y * zoom), text);
         painter.restore();
     }

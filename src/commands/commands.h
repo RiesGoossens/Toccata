@@ -12,8 +12,12 @@ public:
     Args() = default;
     Args(std::initializer_list<std::pair<const std::string, std::string>> values) : m_values(values) {}
 
+    Args(const std::map<std::string, std::string>& values) : m_values(values) {}
+
     void set(const std::string& name, const std::string& value) { m_values[name] = value; }
     bool has(const std::string& name) const { return m_values.contains(name); }
+    void remove(const std::string& name) { m_values.erase(name); }
+    const std::map<std::string, std::string>& all() const { return m_values; }
     std::string text(const std::string& name) const;
     std::optional<int> number(const std::string& name) const;
 
@@ -35,14 +39,15 @@ enum class CommandKind {
 };
 
 // Text the user must supply before the command can run.
-enum class PromptKind { None, GoTo, SendTo, Transpose };
+enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time };
 
 struct Command {
     std::string id;
     std::string title;
     CommandKind kind = CommandKind::Navigate;
     std::function<Result(Editor&, const Args&)> run;
-    // Acts on the selection, or else on `count` and `target` (note, bar or staff) from the cursor.
+    // Acts on `count` and `target` (note, bar or staff) from the cursor if they are given, or else on
+    // the selection. Without either, on one of `else`, which is a target too.
     bool needsRange = false;
     PromptKind prompt = PromptKind::None;
     std::string promptArg = {}; // the argument that the typed text becomes
@@ -59,7 +64,12 @@ public:
     const std::vector<Command>& all() const { return m_commands; }
     Result execute(Editor& editor, std::string_view id, const Args& args = {}) const;
 
+    CommandRegistry(const CommandRegistry&) = delete; // commands refer to it
+    CommandRegistry& operator=(const CommandRegistry&) = delete;
+
 private:
+    Result repeatLast(Editor& editor) const;
+
     std::vector<Command> m_commands;
 };
 

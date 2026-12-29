@@ -1,48 +1,16 @@
 // The first milestone from start to finish: the real window, real key events, no mouse.
-#include "app/window.h"
+#include "window_helpers.h"
 
 #include <QGuiApplication>
-#include <QImage>
 #include <QQuickStyle>
-#include <QTest>
 #include <catch2/catch_session.hpp>
-#include <catch2/catch_test_macros.hpp>
 
 using namespace toccata;
 
-namespace {
-
-class Typist {
-public:
-    explicit Typist(QQuickWindow* window) : m_window(window) {}
-
-    // Letters, digits and symbols as typed on a keyboard; spaces only separate.
-    void type(const QString& text)
-    {
-        for (QChar c : text) {
-            if (c == u' ')
-                continue;
-            QTest::keyClick(m_window, c.toLatin1());
-        }
-    }
-    void press(Qt::Key key, Qt::KeyboardModifiers mods = {}) { QTest::keyClick(m_window, key, mods); }
-
-private:
-    QQuickWindow* m_window;
-};
-
-void save(QQuickWindow* window, const char* name)
-{
-    const QString folder = qEnvironmentVariable("TOCCATA_SCREENSHOTS");
-    if (!folder.isEmpty())
-        CHECK(window->grabWindow().save(folder + u'/' + QLatin1String(name)));
-}
-
-} // namespace
-
 TEST_CASE("Write, repeat, send, transpose and play by keyboard alone")
 {
-    Window app(true);
+    QTemporaryDir dataFolder;
+    Window app(testOptions(dataFolder.path(), false));
     QQuickWindow* window = app.window();
     REQUIRE(window);
     window->requestActivate();
@@ -113,7 +81,8 @@ TEST_CASE("Write, repeat, send, transpose and play by keyboard alone")
 
 TEST_CASE("Questions can be cancelled and corrected from the keyboard")
 {
-    Window app(true);
+    QTemporaryDir dataFolder;
+    Window app(testOptions(dataFolder.path(), false));
     REQUIRE(QTest::qWaitForWindowActive(app.window()));
     Typist keys(app.window());
     const Editor& editor = app.controller().editor();
@@ -138,7 +107,8 @@ TEST_CASE("Questions can be cancelled and corrected from the keyboard")
 
 TEST_CASE("Denser notation can be typed and painted")
 {
-    Window app(true);
+    QTemporaryDir dataFolder;
+    Window app(testOptions(dataFolder.path(), false));
     REQUIRE(QTest::qWaitForWindowActive(app.window()));
     Typist keys(app.window());
     keys.type("i4cd3efga4b=c-de5.f4g3a4b3a5rcj6.c");
@@ -150,9 +120,15 @@ TEST_CASE("Denser notation can be typed and painted")
     save(app.window(), "5-dense.png");
 }
 
+namespace toccata {
+int writeAndWait(); // in safe_to_use_test.cpp
+}
+
 int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+    if (app.arguments().contains(QLatin1String("--write-and-wait")))
+        return writeAndWait();
     return Catch::Session().run(argc, argv);
 }

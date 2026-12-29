@@ -3,10 +3,9 @@
 #include "app/scoreview.h"
 #include "render/painter.h"
 
-
 namespace toccata {
 
-Window::Window(bool silent) : m_controller(silent)
+Window::Window(AppOptions options) : m_controller(std::move(options))
 {
     loadMusicFont();
     qmlRegisterType<ScoreView>("Toccata", 1, 0, "ScoreView");

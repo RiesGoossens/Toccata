@@ -14,6 +14,8 @@ file(COPY ${quick} "${qt}/qml/QtQuick/Window" "${qt}/qml/QtQuick/Layouts" "${qt}
 file(GLOB controls "${qt}/qml/QtQuick/Controls/*.*" "${qt}/qml/QtQuick/Controls/qmldir")
 file(COPY ${controls} "${qt}/qml/QtQuick/Controls/Basic" "${qt}/qml/QtQuick/Controls/impl"
     DESTINATION "${app}/qml/QtQuick/Controls")
+file(COPY "${qt}/qml/QtQuick/Dialogs" DESTINATION "${app}/qml/QtQuick")
+file(COPY "${qt}/qml/Qt/labs/folderlistmodel" DESTINATION "${app}/qml/Qt/labs")
 file(WRITE "${app}/qt.conf" "[Paths]\nPrefix = .\nPlugins = plugins\nQmlImports = qml\n")
 
 # The DLLs that all of these need.

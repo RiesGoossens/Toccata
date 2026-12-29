@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 
 namespace toccata {
@@ -14,6 +15,7 @@ struct Pitch {
     int midi() const;
     std::string name() const; // "C5", "F#4", "Bb3"
 
+    static std::optional<Pitch> fromName(const std::string& name); // the reverse of name()
     static Pitch fromDiatonic(int diatonic, int alter = 0);
     static int stepOf(int diatonic) { return ((diatonic % 7) + 7) % 7; }
 
@@ -26,5 +28,8 @@ int keyAlter(int fifths, int step);
 // Moves by `steps` scale steps. Whole octaves are exact; other distances stay in the key,
 // and a note that was raised or lowered against the key keeps that difference.
 Pitch transposeDiatonic(const Pitch& pitch, int steps, int fifths);
+
+// Moves by semitones and chooses a spelling that suits the key and the direction.
+Pitch transposeSemitones(const Pitch& pitch, int semitones, int fifths);
 
 } // namespace toccata

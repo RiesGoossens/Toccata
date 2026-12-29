@@ -1,6 +1,7 @@
 #include "model/edit.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace toccata {
 namespace {
@@ -17,9 +18,24 @@ struct Piece {
 };
 
 // Splits a length into note values that line up with the beat.
-std::vector<Duration> splitOnBeat(Fraction start, Fraction length)
+std::vector<Duration> splitOnBeat(Fraction start, Fraction length, const BarInfo& info)
 {
     std::vector<Duration> out;
+    if (info.beatUnit == 8 && info.beats % 3 == 0) {
+        // In 6/8 and the like, each dotted quarter is handled by itself.
+        const Fraction beat(3, 8);
+        while (length > Fraction(0)) {
+            const Fraction into = start - beat * Fraction((start / beat).num() / (start / beat).den());
+            const Fraction part = std::min(length, beat - into);
+            if (part == beat)
+                out.push_back({NoteValue::Quarter, 1});
+            else
+                std::ranges::copy(splitOnBeat(into, part, BarInfo{}), std::back_inserter(out));
+            start += part;
+            length -= part;
+        }
+        return out;
+    }
     while (length > Fraction(0)) {
         Duration best{NoteValue::SixtyFourth, 0};
         for (int v = 0; v <= int(NoteValue::SixtyFourth); ++v) {
@@ -49,10 +65,10 @@ std::vector<Piece> piecesOf(const Voice& voice, Fraction barLength)
     return out;
 }
 
-Voice voiceFrom(const std::vector<Piece>& pieces, Fraction barLength, Id& nextId)
+Voice voiceFrom(const std::vector<Piece>& pieces, const BarInfo& info, Id& nextId)
 {
     Voice voice;
-    if (pieces.size() == 1 && pieces[0].notes.empty() && pieces[0].length == barLength)
+    if (pieces.size() == 1 && pieces[0].notes.empty() && pieces[0].length == info.length())
         return voice;
     for (const Piece& piece : pieces) {
         std::vector<Duration> parts;
@@ -60,7 +76,7 @@ Voice voiceFrom(const std::vector<Piece>& pieces, Fraction barLength, Id& nextId
         if (single && (piece.duration || !piece.notes.empty()))
             parts = {*single};
         else
-            parts = splitOnBeat(piece.start, piece.length);
+            parts = splitOnBeat(piece.start, piece.length, info);
         for (size_t i = 0; i < parts.size(); ++i) {
             Event event{i == 0 && piece.id ? piece.id : nextId++, parts[i], piece.notes};
             for (Note& note : event.notes) {
@@ -122,7 +138,7 @@ void writeInBar(Score& score, int staff, int voice, int bar, Piece piece)
         if (old.end() > piece.end())
             result.push_back({piece.end(), old.end() - piece.end(), {}, 0, {}});
     }
-    copy.voices[voice] = voiceFrom(result, barLength, score.nextId);
+    copy.voices[voice] = voiceFrom(result, score.barInfo[bar], score.nextId);
     setBar(score, staff, bar, std::move(copy));
 }
 
@@ -171,6 +187,32 @@ void write(Score& score, int staff, int voice, Moment at, Fraction length, const
         at = {at.bar + 1, 0};
         length -= part;
     }
+}
+
+// Copies one voice of one staff from `from` into `out`.
+void copyVoice(Score& out, const Score& from, int fromStaff, int voice, Moment at, Fraction left, int toStaff, Moment to)
+{
+    const int firstBar = to.bar;
+    while (left > Fraction(0)) {
+        Fraction start;
+        const Event* event = eventAt(from, fromStaff, voice, at, &start);
+        Fraction length = event ? start + event->duration.length() - at.offset
+                                : from.barInfo[at.bar].length() - at.offset;
+        length = std::min(length, left);
+        write(out, toStaff, voice, to, length, event ? event->notes : std::vector<Note>{});
+        at = advance(from, at, length);
+        to = advance(out, to, length);
+        left -= length;
+    }
+    dropDanglingTies(out, toStaff, voice, firstBar - 1, to.bar);
+}
+
+int voiceCount(const Score& score, int staff, int firstBar, int lastBar)
+{
+    int voices = 1;
+    for (int bar = firstBar; bar < score.barCount() && bar <= lastBar; ++bar)
+        voices = std::max(voices, int(score.bar(staff, bar).voices.size()));
+    return voices;
 }
 
 void sortNotes(Event& event)
@@ -254,32 +296,180 @@ Score writeEvent(const Score& score, int staff, int voice, Moment at, Fraction l
 
 Score copyRange(const Score& score, const Range& source, int toStaff, Moment to)
 {
+    return pasteRange(score, score, source, toStaff, to);
+}
+
+Score pasteRange(const Score& score, const Score& from, const Range& source, int toStaff, Moment to)
+{
     Score out = score;
-    const Moment sourceEnd = std::min(source.end, Moment{score.barCount(), 0});
+    const Moment sourceEnd = std::min(source.end, Moment{from.barCount(), 0});
     if (source.start >= sourceEnd)
         return out;
-    const Fraction total = distance(score, source.start, sourceEnd);
-    int voices = 1;
-    for (int bar = source.start.bar; bar < score.barCount() && bar <= sourceEnd.bar; ++bar)
-        voices = std::max(voices, int(score.bar(source.staff, bar).voices.size()));
-
-    for (int voice = 0; voice < voices; ++voice) {
-        Moment from = source.start;
-        Moment at = to;
-        Fraction left = total;
-        while (left > Fraction(0)) {
-            Fraction start;
-            const Event* event = eventAt(score, source.staff, voice, from, &start);
-            Fraction length = event ? start + event->duration.length() - from.offset
-                                    : score.barInfo[from.bar].length() - from.offset;
-            length = std::min(length, left);
-            write(out, toStaff, voice, at, length, event ? event->notes : std::vector<Note>{});
-            from = advance(score, from, length);
-            at = advance(out, at, length);
-            left -= length;
-        }
-        dropDanglingTies(out, toStaff, voice, to.bar - 1, at.bar);
+    const Fraction total = distance(from, source.start, sourceEnd);
+    for (int i = 0; i <= source.moreStaves && toStaff + i < score.staffCount(); ++i) {
+        const int staff = source.staff + i;
+        int voices = voiceCount(from, staff, source.start.bar, sourceEnd.bar);
+        // Voices that only exist at the destination are overwritten with rests.
+        voices = std::max(voices, voiceCount(score, toStaff + i, to.bar, advance(score, to, total).bar));
+        for (int voice = 0; voice < voices; ++voice)
+            copyVoice(out, from, staff, voice, source.start, total, toStaff + i, to);
     }
+    return out;
+}
+
+Score clearRange(const Score& score, const Range& range)
+{
+    Score out = score;
+    const Moment end = std::min(range.end, Moment{score.barCount(), 0});
+    if (range.start >= end)
+        return out;
+    for (int staff = range.staff; staff <= range.lastStaff(); ++staff) {
+        for (int voice = 0; voice < voiceCount(score, staff, range.start.bar, end.bar); ++voice) {
+            write(out, staff, voice, range.start, distance(score, range.start, end), {});
+            dropDanglingTies(out, staff, voice, range.start.bar - 1, end.bar);
+        }
+    }
+    return out;
+}
+
+Score insertBars(const Score& score, int bar, int count)
+{
+    Score out = score;
+    const BarInfo info = score.barInfo[std::min(bar, score.barCount() - 1)];
+    out.barInfo.insert(out.barInfo.begin() + bar, size_t(count), info);
+    const auto emptyBar = std::make_shared<const Bar>();
+    for (int staff = 0; staff < out.staffCount(); ++staff) {
+        auto copy = std::make_shared<Staff>(*out.staves[staff]);
+        copy->bars.insert(copy->bars.begin() + bar, size_t(count), emptyBar);
+        out.staves[staff] = std::move(copy);
+        for (int voice = 0; bar > 0 && voice < voiceCount(out, staff, bar - 1, bar - 1); ++voice)
+            dropDanglingTies(out, staff, voice, bar - 1, bar - 1);
+    }
+    return out;
+}
+
+Score removeBars(const Score& score, int first, int end)
+{
+    if (first <= 0 && end >= score.barCount())
+        return clearRange(removeBars(score, 1, end), {0, {0, 0}, {1, 0}, score.staffCount() - 1});
+    if (first >= end)
+        return score;
+    Score out = score;
+    out.barInfo.erase(out.barInfo.begin() + first, out.barInfo.begin() + end);
+    for (int staff = 0; staff < out.staffCount(); ++staff) {
+        auto copy = std::make_shared<Staff>(*out.staves[staff]);
+        copy->bars.erase(copy->bars.begin() + first, copy->bars.begin() + end);
+        out.staves[staff] = std::move(copy);
+        for (int voice = 0; first > 0 && voice < voiceCount(out, staff, first - 1, first - 1); ++voice)
+            dropDanglingTies(out, staff, voice, first - 1, first - 1);
+    }
+    return out;
+}
+
+Score withKey(const Score& score, int first, int end, int fifths)
+{
+    Score out = score;
+    for (int bar = first; bar < end; ++bar)
+        out.barInfo[bar].fifths = fifths;
+    return out;
+}
+
+Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
+{
+    const Fraction newLength(beats, beatUnit);
+    // Empty bars at the end keep their number, so that a blank score stays the same size.
+    int lastUsed = first;
+    for (int bar = first; bar < end; ++bar) {
+        for (int staff = 0; staff < score.staffCount(); ++staff) {
+            for (const Voice& voice : score.bar(staff, bar).voices) {
+                if (!voice.events.empty())
+                    lastUsed = bar + 1;
+            }
+        }
+    }
+    const Fraction music = distance(score, {first, 0}, {lastUsed, 0});
+    const Fraction bars = music / newLength;
+    const int needed = int((bars.num() + bars.den() - 1) / bars.den());
+    const int count = needed + end - lastUsed;
+
+    Score out = score;
+    std::vector<BarInfo> infos(size_t(count), score.barInfo[first]);
+    for (int i = 0; i < count; ++i) {
+        // A key change inside the stretch stays at the music where it was.
+        const Moment old = advance(score, {first, 0}, newLength * Fraction(i));
+        infos[i].fifths = score.barInfo[std::min(old.bar, end - 1)].fifths;
+        infos[i].beats = beats;
+        infos[i].beatUnit = beatUnit;
+    }
+    out.barInfo.erase(out.barInfo.begin() + first, out.barInfo.begin() + end);
+    out.barInfo.insert(out.barInfo.begin() + first, infos.begin(), infos.end());
+    const auto emptyBar = std::make_shared<const Bar>();
+    for (int staff = 0; staff < score.staffCount(); ++staff) {
+        auto copy = std::make_shared<Staff>(*score.staves[staff]);
+        copy->bars.erase(copy->bars.begin() + first, copy->bars.begin() + end);
+        copy->bars.insert(copy->bars.begin() + first, size_t(count), emptyBar);
+        out.staves[staff] = std::move(copy);
+
+        for (int voice = 0; voice < voiceCount(score, staff, first, lastUsed - 1); ++voice) {
+            Moment at{first, 0};
+            Moment to{first, 0};
+            while (at < Moment{lastUsed, 0}) {
+                const Event* event = eventAt(score, staff, voice, at);
+                std::vector<Note> notes = event ? event->notes : std::vector<Note>{};
+                Fraction length = event ? event->duration.length() : score.barInfo[at.bar].length();
+                at = advance(score, at, length);
+                // Join what was only split because of an old barline.
+                while (event && !event->isRest() && at.offset == Fraction(0) && at < Moment{lastUsed, 0}) {
+                    const Event* next = eventAt(score, staff, voice, at);
+                    const bool joined = next && next->notes.size() == notes.size()
+                        && std::ranges::equal(notes, next->notes, [](const Note& a, const Note& b) {
+                               return a.tiedToNext && a.content == b.content;
+                           });
+                    if (!joined)
+                        break;
+                    notes = next->notes;
+                    length += next->duration.length();
+                    at = advance(score, at, next->duration.length());
+                    event = next;
+                }
+                write(out, staff, voice, to, length, notes);
+                to = advance(out, to, length);
+            }
+            dropDanglingTies(out, staff, voice, first - 1, first + count);
+        }
+    }
+    return out;
+}
+
+Score withoutBrokenTies(const Score& score)
+{
+    Score out = score;
+    for (int staff = 0; staff < score.staffCount(); ++staff) {
+        for (int voice = 0; voice < voiceCount(score, staff, 0, score.barCount()); ++voice)
+            dropDanglingTies(out, staff, voice, 0, score.barCount());
+    }
+    return out;
+}
+
+std::optional<Score> toggleTie(const Score& score, int staff, int voice, Moment at)
+{
+    const Event* event = eventAt(score, staff, voice, at);
+    const auto next = nextMoment(score, staff, voice, at);
+    const Event* after = next ? eventAt(score, staff, voice, *next) : nullptr;
+    if (!event || !after)
+        return std::nullopt;
+    const bool tied = isTiedOnward(event);
+    bool possible = tied;
+    Score out = score;
+    changeEvent(out, staff, voice, at, [&](Event& e) {
+        for (Note& note : e.notes) {
+            const bool shared = std::ranges::any_of(after->notes, [&](const Note& n) { return n.content == note.content; });
+            note.tiedToNext = shared && !tied;
+            possible = possible || shared;
+        }
+    });
+    if (!possible)
+        return std::nullopt;
     return out;
 }
 
@@ -287,27 +477,30 @@ Score mapPitches(const Score& score, const Range& range,
                  const std::function<Pitch(const Pitch&, const BarInfo&)>& change)
 {
     Score out = score;
-    int voices = 0;
     const int lastBar = std::min(range.end.bar, score.barCount() - 1);
-    for (int bar = range.start.bar; bar <= lastBar; ++bar) {
-        Bar copy = score.bar(range.staff, bar);
-        voices = std::max(voices, int(copy.voices.size()));
-        for (Voice& voice : copy.voices) {
-            Fraction t;
-            for (Event& event : voice.events) {
-                const Moment at{bar, t};
-                t += event.duration.length();
-                if (at < range.start || at >= range.end)
-                    continue;
-                for (Note& note : event.notes)
-                    note.content = change(note.pitch(), score.barInfo[bar]);
-                sortNotes(event);
+    for (int staff = range.staff; staff <= range.lastStaff(); ++staff) {
+        for (int bar = range.start.bar; bar <= lastBar; ++bar) {
+            Bar copy = score.bar(staff, bar);
+            bool changed = false;
+            for (Voice& voice : copy.voices) {
+                Fraction t;
+                for (Event& event : voice.events) {
+                    const Moment at{bar, t};
+                    t += event.duration.length();
+                    if (at < range.start || at >= range.end || event.isRest())
+                        continue;
+                    for (Note& note : event.notes)
+                        note.content = change(note.pitch(), score.barInfo[bar]);
+                    sortNotes(event);
+                    changed = true;
+                }
             }
+            if (changed)
+                setBar(out, staff, bar, std::move(copy));
         }
-        setBar(out, range.staff, bar, std::move(copy));
+        for (int voice = 0; voice < voiceCount(score, staff, range.start.bar, lastBar); ++voice)
+            dropDanglingTies(out, staff, voice, range.start.bar - 1, lastBar);
     }
-    for (int voice = 0; voice < voices; ++voice)
-        dropDanglingTies(out, range.staff, voice, range.start.bar - 1, lastBar);
     return out;
 }
 

@@ -29,10 +29,26 @@ KeyMap KeyMap::fromJson(const std::string& json)
                 throw std::runtime_error("\"" + b.keys + "\" is bound twice in mode \"" + b.mode + "\"");
             map.m_bindings.push_back(std::move(b));
         }
+        if (const auto sequences = file.find("sequences"); sequences != file.end()) {
+            for (const auto& item : *sequences) {
+                map.m_sequences.push_back({item.at("mode").get<std::string>(), item.at("keys").get<std::string>(), {}, {},
+                                           item.at("hint").get<std::string>()});
+            }
+        }
     } catch (const std::exception& e) {
         throw std::runtime_error(std::string("The key map is not valid: ") + e.what());
     }
     return map;
+}
+
+std::vector<std::pair<std::string, std::string>> KeyMap::sequenceHints(const std::string& mode) const
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Binding& b : m_sequences) {
+        if (b.mode == mode)
+            out.emplace_back(b.keys, b.hint);
+    }
+    return out;
 }
 
 const Binding* KeyMap::find(const std::string& mode, const std::string& keys) const

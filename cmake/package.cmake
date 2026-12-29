@@ -10,7 +10,7 @@ install(FILES
 install(FILES third_party/tsf/LICENSE DESTINATION licenses/TinySoundFont)
 install(FILES third_party/miniaudio/LICENSE DESTINATION licenses/miniaudio)
 install(FILES resources/fonts/Bravura-OFL.txt DESTINATION licenses/Bravura)
-install(FILES resources/sounds/strings-LICENSE.txt DESTINATION licenses/SoundFont)
+install(FILES resources/sounds/LICENSE.txt DESTINATION licenses/SoundFont)
 
 file(TO_CMAKE_PATH "$ENV{CONDA_PREFIX}" env_dir)
 install(CODE "

@@ -19,7 +19,7 @@ struct Player::Device {
     }
 };
 
-Player::Player(std::span<const char> soundFont, bool silent) : m_synth(soundFont), m_silent(silent) {}
+Player::Player(SoundSource sounds, bool silent) : m_synth(std::move(sounds)), m_silent(silent) {}
 
 Player::~Player() = default;
 
@@ -57,7 +57,11 @@ std::string Player::play(const Score& score, Moment from)
     // The device is stopped, so the audio thread is not using the synth.
     const double start = sequence.timeAt(from);
     m_sequence = sequence;
-    m_synth.start(std::move(sequence), start);
+    try {
+        m_synth.start(std::move(sequence), start);
+    } catch (const std::exception& e) {
+        return e.what();
+    }
     m_seconds = start;
     m_finished = false;
     if (ma_device_start(&m_device->device) != MA_SUCCESS) {

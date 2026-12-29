@@ -67,32 +67,54 @@ struct BarInfo {
     int fifths = 0;
 
     Fraction length() const { return {beats, beatUnit}; }
+    bool isValid() const;
+    bool sameTime(const BarInfo& o) const { return beats == o.beats && beatUnit == o.beatUnit; }
+    // Where the beats start, for beams and for splitting notes: 0, 3/8 in 6/8.
+    std::vector<Fraction> beatStarts() const;
+
+    friend bool operator==(const BarInfo&, const BarInfo&) = default;
 };
 
-enum class Clef { Treble, Alto };
+enum class Clef { Treble, Treble8Below, Alto, Bass };
 
-// The staff position (see Pitch::diatonic) of the middle line.
+// The written staff position (see Pitch::diatonic) of the middle line.
 int middleLine(Clef clef);
 
 struct Instrument {
+    std::string id;
     std::string name;
     Clef clef = Clef::Treble;
     int midiProgram = 0;
     int lowestMidi = 0; // comfortable sounding range
     int highestMidi = 127;
+    int writtenOctaves = 0;  // how far notes are written above their sound; 1 for double bass
+    bool twoStaves = false;  // a second staff with a bass clef, as for piano
+
+    // Where a sounding pitch goes on the staff, and back.
+    int staffPosition(const Pitch& p) const { return p.diatonic() + 7 * writtenOctaves; }
+    int soundingPosition(int staffPosition) const { return staffPosition - 7 * writtenOctaves; }
+    Pitch written(Pitch p) const
+    {
+        p.octave += writtenOctaves;
+        return p;
+    }
+    friend bool operator==(const Instrument&, const Instrument&) = default;
 };
 
 using BarPtr = std::shared_ptr<const Bar>;
 
 struct Staff {
     Id id = 0;
-    Instrument instrument;
+    Id part = 0; // staves of one player, such as a piano's two, share a part
+    Instrument instrument; // with this staff's own clef
     std::vector<BarPtr> bars;
 };
 
 using StaffPtr = std::shared_ptr<const Staff>;
 
 struct Score {
+    std::string title;
+    std::string composer;
     std::vector<BarInfo> barInfo;
     std::vector<StaffPtr> staves;
     double quartersPerMinute = 100;
@@ -101,6 +123,11 @@ struct Score {
     int barCount() const { return int(barInfo.size()); }
     int staffCount() const { return int(staves.size()); }
     const Bar& bar(int staff, int bar) const { return *staves[staff]->bars[bar]; }
+
+    // Whether both are the very same version. Compares pointers, so it is quick.
+    bool isSameVersion(const Score& other) const;
+    // "Violin", or "Piano, left hand".
+    std::string staffName(int staff) const;
 };
 
 // A moment in one bar. `offset` is measured from the start of the bar.
@@ -112,16 +139,25 @@ struct Moment {
     friend std::strong_ordering operator<=>(const Moment&, const Moment&) = default;
 };
 
-// A stretch of one staff, from `start` up to but not including `end`.
+// A stretch of music from `start` up to but not including `end`, on one or more staves.
 struct Range {
-    int staff = 0;
+    int staff = 0; // the first staff
     Moment start;
     Moment end;
+    int moreStaves = 0; // how many staves below it are included
+
+    int lastStaff() const { return staff + moreStaves; }
 
     friend bool operator==(const Range&, const Range&) = default;
 };
 
-Score makeScore(const std::vector<Instrument>& instruments, int bars);
+// A key signature from "D", "Bb", "F#m" or "C minor", as sharps (positive) or flats (negative).
+std::optional<int> keyFromText(const std::string& text);
+// A time signature from "3/4". The key signature is left at C major.
+std::optional<BarInfo> timeFromText(const std::string& text);
+
+// Several of the same instrument are numbered: "Violin 1", "Violin 2".
+Score makeScore(const std::vector<Instrument>& instruments, int bars, const BarInfo& info = {});
 Instrument violin();
 Instrument viola();
 

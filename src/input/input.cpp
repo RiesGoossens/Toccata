@@ -64,6 +64,16 @@ void InputEngine::press(const std::string& key)
     }
 }
 
+void InputEngine::run(const std::string& command, const Args& args)
+{
+    reset();
+    say("");
+    if (const Command* found = m_commands.find(command))
+        start(*found, args, found->title);
+    else
+        say("Unknown command: " + command, true);
+}
+
 void InputEngine::pressAfterAction(const std::string& key)
 {
     if (key == "Esc") {
@@ -103,7 +113,7 @@ void InputEngine::start(const Command& command, const Args& args, const std::str
             return;
         }
     }
-    const bool waitForTarget = command.needsRange && !m_editor.doc.selection;
+    const bool waitForTarget = command.needsRange && !m_editor.doc.selection && !args.has("else");
     if (!waitForTarget && command.prompt == PromptKind::None) {
         execute(command, args);
         return;
@@ -159,25 +169,27 @@ std::vector<Hint> InputEngine::hints() const
                 continue;
             // Bindings with the same label share one hint: "A B C  Note".
             if (!out.empty() && out.back().label == b.hint)
-                out.back().keys += " " + keys;
+                out.back().keys.push_back(keys);
             else
-                out.push_back({keys, b.hint});
+                out.push_back({{keys}, b.hint});
         }
     };
     if (m_prompt != PromptKind::None)
-        return {{"Enter", "Confirm"}, {"Esc", "Cancel"}};
+        return {{{"Enter"}, "Confirm"}, {{"Esc"}, "Cancel"}};
     if (m_action) {
-        out.push_back({"1-9", "Count"});
+        out.push_back({{"1-9"}, "Count"});
         add("target", "");
-        out.push_back({"Esc", "Cancel"});
+        out.push_back({{"Esc"}, "Cancel"});
         return out;
     }
     if (!m_sequence.empty()) {
         add(modeName(), m_sequence + " ");
-        out.push_back({"Esc", "Cancel"});
+        out.push_back({{"Esc"}, "Cancel"});
         return out;
     }
     add(modeName(), "");
+    for (const auto& [keys, label] : m_keymap.sequenceHints(modeName()))
+        out.push_back({{keys}, label});
     add("any", "");
     return out;
 }

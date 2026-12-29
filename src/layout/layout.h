@@ -1,6 +1,7 @@
 #pragma once
 #include "model/score.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@ struct Glyph {
     char32_t symbol = 0;
     Point at;
     Id event = 0; // 0 for clefs and the like
+    double scale = 1;
 };
 
 struct Line {
@@ -43,7 +45,7 @@ struct Tie {
 struct Label {
     std::string text;
     Point at;             // baseline
-    bool alignRight = false;
+    enum Align { Left, Center, Right } align = Left;
     double size = 2;      // font size
 };
 
@@ -76,6 +78,7 @@ struct Layout {
     std::vector<Slot> slots;
     std::vector<System> systems;
     std::vector<double> barStart; // x of each bar's left edge
+    std::vector<double> musicStart; // x after a bar's key and time signature
     std::vector<double> barEnd;
     std::vector<double> barLength; // in whole notes
     double width = 0;
@@ -85,7 +88,17 @@ struct Layout {
     const Slot* slotAt(int staff, Moment at) const;
     // x of any moment, between slots too; for the playback marker.
     double xAt(Moment at) const;
+    double xAt(int bar, double time) const; // time in whole notes
     int systemOf(int bar) const;
+
+    // The staff nearest to a point, and what is there. nullopt far away from the music.
+    struct Hit {
+        int staff = 0;
+        Moment at;            // start of the note or rest
+        int fromMiddle = 0;   // lines and spaces above the middle line
+        double time = 0;      // time in the bar at this x, in whole notes
+    };
+    std::optional<Hit> hitTest(Point p) const;
 };
 
 Layout layoutScore(const Score& score, double width);

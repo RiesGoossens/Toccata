@@ -2,8 +2,10 @@
 
 #include "render/painter.h"
 
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 namespace toccata {
@@ -17,6 +19,8 @@ ScoreView::ScoreView(QQuickItem* parent) : QQuickPaintedItem(parent)
 {
     setActiveFocusOnTab(true);
     setFillColor(Qt::white);
+    setAcceptedMouseButtons(Qt::LeftButton);
+    setAcceptHoverEvents(true);
     m_playTimer.setInterval(16);
     connect(&m_playTimer, &QTimer::timeout, this, &ScoreView::updatePlayMarker);
 }
@@ -116,6 +120,7 @@ void ScoreView::paint(QPainter* painter)
     paintSelection(*painter);
     paintCursor(*painter);
     paintLayout(*painter, m_layout, {});
+    paintNextNote(*painter);
 }
 
 void ScoreView::paintSelection(QPainter& painter) const
@@ -133,11 +138,10 @@ void ScoreView::paintSelection(QPainter& painter) const
         const Moment last = std::min(selection->end, Moment{system.lastBar + 1, 0});
         if (first >= last)
             continue;
-        const Slot* slot = m_layout.slotAt(selection->staff, first);
-        const double left = first.offset == Fraction(0) ? m_layout.barStart[first.bar] : slot->x - 0.4;
-        const double right = last.offset == Fraction(0) ? m_layout.barEnd[last.bar - 1]
-                                                        : m_layout.slotAt(selection->staff, last)->x - 0.4;
-        painter.drawRect(QRectF(left, slot->top - 1.5, right - left, 7));
+        const double left = first.offset == Fraction(0) ? m_layout.barStart[first.bar] : m_layout.xAt(first) - 0.4;
+        const double right = last.offset == Fraction(0) ? m_layout.barEnd[last.bar - 1] : m_layout.xAt(last) - 0.4;
+        const double top = system.staffTops[selection->staff] - 1.5;
+        painter.drawRect(QRectF(left, top, right - left, system.staffTops[selection->lastStaff()] + 5.5 - top));
     }
 }
 
@@ -151,7 +155,7 @@ void ScoreView::paintCursor(QPainter& painter) const
     if (editor.mode == Mode::Write) {
         const bool atEnd = at.bar >= editor.score().barCount();
         const double x = atEnd ? m_layout.barEnd.back() + 0.6
-            : at.offset == Fraction(0) ? std::min(slot->x, m_layout.barStart[at.bar] + 1.2) - 0.5
+            : at.offset == Fraction(0) ? std::min(slot->x, m_layout.musicStart[at.bar] + 1.2) - 0.5
                                        : slot->x - 0.5;
         painter.setPen(QPen(writeColor, 0.3));
         painter.drawLine(QPointF(x, slot->top - 2), QPointF(x, slot->top + 6));
@@ -168,7 +172,115 @@ void ScoreView::paintCursor(QPainter& painter) const
 
 void ScoreView::keyPressEvent(QKeyEvent* event)
 {
+    // Typing hides the note under the mouse pointer.
+    if (m_pointer) {
+        m_pointer.reset();
+        update();
+    }
     event->setAccepted(m_controller && m_controller->handleKey(*event));
+}
+
+std::optional<Layout::Hit> ScoreView::hitAt(QPointF position) const
+{
+    return m_layout.hitTest({position.x() / pixelsPerSpace, position.y() / pixelsPerSpace + m_scroll});
+}
+
+Moment ScoreView::writePlace(const Layout::Hit& hit) const
+{
+    const Editor& editor = m_controller->editor();
+    const Fraction step = Duration{editor.inputDuration.value, 0}.length();
+    const Event* event = eventAt(editor.score(), hit.staff, editor.doc.voice, hit.at);
+    if (event && event->duration.length() <= step)
+        return hit.at;
+    // Inside something longer, go by the length of the next note.
+    const Fraction place = step * Fraction(int64_t(hit.time / step.toDouble() + 1e-6));
+    return {hit.at.bar, std::max(place, hit.at.offset)};
+}
+
+void ScoreView::placeCursor(QPointF position, bool extend)
+{
+    const auto hit = hitAt(position);
+    if (!hit)
+        return;
+    const Document& doc = m_controller->editor().doc;
+    if (extend && doc.selection && doc.staff == hit->staff && doc.cursor == hit->at)
+        return;
+    Args args{{"staff", std::to_string(hit->staff)},
+              {"bar", std::to_string(hit->at.bar)},
+              {"offset", std::to_string(hit->at.offset.num()) + "/" + std::to_string(hit->at.offset.den())}};
+    if (extend)
+        args.set("extend", "1");
+    m_controller->perform("cursor.place", args);
+}
+
+void ScoreView::mousePressEvent(QMouseEvent* event)
+{
+    if (!m_controller || m_controller->asking())
+        return;
+    forceActiveFocus();
+    m_pressed = event->position();
+    m_dragging = false;
+    if (!m_controller->writing()) {
+        placeCursor(m_pressed, event->modifiers().testFlag(Qt::ShiftModifier));
+        return;
+    }
+    const auto hit = hitAt(m_pressed);
+    if (!hit)
+        return;
+    const Moment at = writePlace(*hit);
+    const Instrument& instrument = m_controller->editor().score().staves[hit->staff]->instrument;
+    m_controller->perform("note.place",
+                          {{"staff", std::to_string(hit->staff)},
+                           {"bar", std::to_string(at.bar)},
+                           {"offset", std::to_string(at.offset.num()) + "/" + std::to_string(at.offset.den())},
+                           {"position", std::to_string(middleLine(instrument.clef) + hit->fromMiddle)}});
+}
+
+void ScoreView::mouseMoveEvent(QMouseEvent* event)
+{
+    if (!m_controller || m_controller->writing() || m_controller->asking())
+        return;
+    // A click can scroll the score, so a small movement must not count as a drag to somewhere else.
+    if ((event->position() - m_pressed).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())
+        m_dragging = true;
+    if (m_dragging)
+        placeCursor(event->position(), true);
+}
+
+void ScoreView::hoverMoveEvent(QHoverEvent* event)
+{
+    m_pointer = event->position();
+    if (m_controller && m_controller->writing())
+        update();
+}
+
+void ScoreView::hoverLeaveEvent(QHoverEvent*)
+{
+    m_pointer.reset();
+    update();
+}
+
+void ScoreView::paintNextNote(QPainter& painter) const
+{
+    if (!m_pointer || !m_controller->writing() || m_controller->asking())
+        return;
+    const auto hit = hitAt(*m_pointer);
+    if (!hit)
+        return;
+    const Moment at = writePlace(*hit);
+    const NoteValue value = m_controller->editor().inputDuration.value;
+    const double x = m_layout.xAt(at);
+    const double top = m_layout.slotAt(hit->staff, at)->top;
+    const double y = 2 - hit->fromMiddle * 0.5;
+    Layout note;
+    note.glyphs.push_back({value == NoteValue::Whole ? U'\uE0A2' : value == NoteValue::Half ? U'\uE0A3' : U'\uE0A4', {x, top + y}});
+    for (double ledger = -1; ledger >= y; --ledger)
+        note.lines.push_back({{x - 0.4, top + ledger}, {x + 1.6, top + ledger}, 0.16});
+    for (double ledger = 5; ledger <= y; ++ledger)
+        note.lines.push_back({{x - 0.4, top + ledger}, {x + 1.6, top + ledger}, 0.16});
+    QColor faint = writeColor;
+    faint.setAlpha(140);
+    paintLayout(painter, note, {faint});
 }
 
 void ScoreView::wheelEvent(QWheelEvent* event)

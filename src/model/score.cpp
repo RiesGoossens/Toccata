@@ -1,5 +1,12 @@
 #include "model/score.h"
 
+#include "model/instruments.h"
+
+#include <algorithm>
+#include <charconv>
+#include <iterator>
+#include <map>
+
 namespace toccata {
 
 Fraction Duration::length() const
@@ -28,7 +35,10 @@ int middleLine(Clef clef)
     switch (clef) {
     case Clef::Alto:
         return Pitch{0, 0, 4}.diatonic(); // C4
+    case Clef::Bass:
+        return Pitch{1, 0, 3}.diatonic(); // D3
     case Clef::Treble:
+    case Clef::Treble8Below: // counted as written, an octave above the sound
         break;
     }
     return Pitch{6, 0, 4}.diatonic(); // B4
@@ -36,24 +46,127 @@ int middleLine(Clef clef)
 
 Instrument violin()
 {
-    return {"Violin", Clef::Treble, 40, 55, 100}; // G3 to E7
+    return *instrumentById("violin");
 }
 
 Instrument viola()
 {
-    return {"Viola", Clef::Alto, 41, 48, 88}; // C3 to E6
+    return *instrumentById("viola");
 }
 
-Score makeScore(const std::vector<Instrument>& instruments, int bars)
+Score makeScore(const std::vector<Instrument>& instruments, int bars, const BarInfo& info)
 {
     Score score;
-    score.barInfo.resize(bars);
+    score.barInfo.resize(bars, info);
     const auto emptyBar = std::make_shared<const Bar>();
-    for (const Instrument& instrument : instruments) {
-        score.staves.push_back(std::make_shared<const Staff>(
-            Staff{score.nextId++, instrument, std::vector<BarPtr>(bars, emptyBar)}));
+    std::map<std::string, int> total;
+    std::map<std::string, int> seen;
+    for (const Instrument& instrument : instruments)
+        ++total[instrument.name];
+    for (Instrument instrument : instruments) {
+        if (total[instrument.name] > 1) {
+            const std::string number = std::to_string(++seen[instrument.name]);
+            instrument.name += " " + number;
+        }
+        const Id part = score.nextId++;
+        const auto add = [&] {
+            score.staves.push_back(std::make_shared<const Staff>(
+                Staff{score.nextId++, part, instrument, std::vector<BarPtr>(bars, emptyBar)}));
+        };
+        add();
+        if (instrument.twoStaves) {
+            instrument.clef = Clef::Bass;
+            add();
+        }
     }
     return score;
+}
+
+std::optional<int> keyFromText(const std::string& text)
+{
+    std::string s;
+    for (char c : text) {
+        if (c != ' ')
+            s += c >= 'A' && c <= 'Z' ? char(c + 'a' - 'A') : c;
+    }
+    const size_t step = s.empty() ? std::string::npos : std::string("fcgdaeb").find(s[0]);
+    if (step == std::string::npos)
+        return std::nullopt;
+    int fifths = int(step) - 1;
+    size_t i = 1;
+    if (i < s.size() && (s[i] == '#' || s[i] == 'b'))
+        fifths += s[i++] == '#' ? 7 : -7;
+    const std::string kind = s.substr(i);
+    if (kind == "m" || kind == "min" || kind == "minor")
+        fifths -= 3;
+    else if (!kind.empty() && kind != "maj" && kind != "major")
+        return std::nullopt;
+    if (fifths < -7 || fifths > 7)
+        return std::nullopt;
+    return fifths;
+}
+
+std::optional<BarInfo> timeFromText(const std::string& text)
+{
+    std::string s;
+    std::ranges::copy_if(text, std::back_inserter(s), [](char c) { return c != ' '; });
+    BarInfo info;
+    const char* end = s.data() + s.size();
+    const auto [slash, error] = std::from_chars(s.data(), end, info.beats);
+    if (error != std::errc() || slash == end || *slash != '/')
+        return std::nullopt;
+    const auto [stop, error2] = std::from_chars(slash + 1, end, info.beatUnit);
+    if (error2 != std::errc() || stop != end || !info.isValid())
+        return std::nullopt;
+    return info;
+}
+
+bool BarInfo::isValid() const
+{
+    return beats >= 1 && beats <= 32 && fifths >= -7 && fifths <= 7
+        && (beatUnit == 1 || beatUnit == 2 || beatUnit == 4 || beatUnit == 8 || beatUnit == 16);
+}
+
+std::vector<Fraction> BarInfo::beatStarts() const
+{
+    // Sizes of the beats, counted in the note value that the bar is made of.
+    std::vector<int> groups;
+    int unit = beatUnit;
+    if (beatUnit <= 4) {
+        unit = 4;
+        groups.assign(size_t(beats * 4 / beatUnit), 1);
+    } else {
+        for (int left = beats; left > 0;) {
+            const int quarter = beatUnit / 4;
+            int size = beats % 3 == 0 ? 3 : quarter;
+            if (beats % 3 != 0 && beatUnit == 8 && left == 3)
+                size = 3; // 5/8 is 2+3, 7/8 is 2+2+3
+            groups.push_back(std::min(size, left));
+            left -= groups.back();
+        }
+    }
+    std::vector<Fraction> starts;
+    int at = 0;
+    for (int size : groups) {
+        starts.push_back({at, unit});
+        at += size;
+    }
+    return starts;
+}
+
+bool Score::isSameVersion(const Score& other) const
+{
+    return staves == other.staves && barInfo == other.barInfo && title == other.title && composer == other.composer
+        && quartersPerMinute == other.quartersPerMinute;
+}
+
+std::string Score::staffName(int staff) const
+{
+    const Staff& s = *staves[staff];
+    if (!s.instrument.twoStaves)
+        return s.instrument.name;
+    const bool upper = staff + 1 < staffCount() && staves[staff + 1]->part == s.part;
+    return s.instrument.name + (upper ? ", right hand" : ", left hand");
 }
 
 const Event* eventAt(const Score& score, int staff, int voice, Moment at, Fraction* startsAt)

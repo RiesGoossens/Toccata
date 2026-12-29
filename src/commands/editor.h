@@ -20,6 +20,36 @@ public:
     virtual bool isPlaying() const = 0;
 };
 
+// What the file commands need from the app, which shows the windows for them.
+class FileActions {
+public:
+    virtual ~FileActions() = default;
+    virtual void newScore() = 0;
+    virtual void open() = 0;
+    virtual void save() = 0;
+    virtual void saveAs() = 0;
+};
+
+// Copied music: the score it came from, which is cheap to keep, and where it is in there.
+struct Clipping {
+    Score score;
+    Range range;
+};
+
+// The end of the selection that stays put while the cursor moves the other one.
+struct Anchor {
+    int staff = 0;
+    Moment at;
+    bool keep = false;      // started with V: every movement extends the selection until Esc
+    bool wholeBars = false; // the last movement was by bar
+};
+
+// An edit that can be done again somewhere else.
+struct RepeatableEdit {
+    std::string command;
+    std::map<std::string, std::string> args;
+};
+
 // Everything that undo restores.
 struct Document {
     Score score;
@@ -33,13 +63,20 @@ struct Document {
 // The open score plus the state of the user's session. Only commands change it.
 class Editor {
 public:
-    explicit Editor(Score score, Transport* transport = nullptr);
+    explicit Editor(Score score, Transport* transport = nullptr, FileActions* files = nullptr);
+
+    // Starts over with another score. Copied music and note length stay.
+    void open(Score score);
 
     Document doc;
     Mode mode = Mode::Edit;
     Duration inputDuration;
     std::optional<int> inputAccidental; // applies to the next note only
+    std::optional<Anchor> anchor;
+    std::optional<Clipping> clipboard;
+    std::optional<RepeatableEdit> lastEdit;
     Transport* transport;
+    FileActions* files;
 
     const Score& score() const { return doc.score; }
 

@@ -8,7 +8,8 @@
 | [miniaudio](https://github.com/mackron/miniaudio) | MIT-0 or public domain | `third_party/miniaudio` |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | MIT, © Niels Lohmann | Compiled in |
 | [Bravura](https://github.com/steinbergmedia/bravura) | SIL OFL 1.1 | `resources/fonts` |
-| Violin and viola sounds from MuseScore_General_Full 0.2.1 | MIT | `resources/sounds`. Cut down from the Debian/Ubuntu package with `tools/subset_soundfont.py`; the sounds themselves are unchanged. |
+| Instrument sounds from MuseScore_General_Full 0.2.1 | MIT | `resources/sounds`, except the piano. Cut down from the Debian/Ubuntu package with `tools/subset_soundfont.py`; the sounds themselves are unchanged. |
+| Piano sound from FluidR3Mono_GM 2.315 | MIT | `resources/sounds/gm0.sf3`. Cut down in the same way. |
 
 The Windows download also contains libraries that Qt depends on. Their licences are in its `licenses` folder.
 

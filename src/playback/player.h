@@ -10,7 +10,7 @@ namespace toccata {
 class Player : public Transport {
 public:
     // `silent` runs in real time without a sound device, for tests.
-    Player(std::span<const char> soundFont, bool silent);
+    Player(SoundSource sounds, bool silent);
     ~Player() override;
 
     std::string play(const Score& score, Moment from) override;
