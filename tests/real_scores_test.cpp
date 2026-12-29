@@ -434,6 +434,60 @@ TEST_CASE("Files of the first version still open")
     CHECK(describeStaff(s, 0).starts_with("D2/4 "));
 }
 
+TEST_CASE("A selection past the end after a change of time signature is cut short")
+{
+    Real s({"violin"}, 4, BarInfo{3, 8});
+    s.keys("I 5 C C C C C C Esc Ctrl+A");
+    s.answer("Shift+T", "4/4");
+    REQUIRE(s.editor.doc.selection);
+    CHECK(s.editor.doc.selection->end.bar <= s.score().barCount());
+    s.keys("Ctrl+Delete");
+    CHECK(s.score().barCount() == 1);
+    CHECK(problemsIn(s.score()) == "");
+}
+
+TEST_CASE("Random keys in every preset keep the score sound")
+{
+    const std::vector<std::string> answers = {"3", "viola", "clar", "Glo-ri-a _ in", "Am . D7 | G", "Allegro 120", "D",
+                                              "-8", "6/8", "", "xx", "piano", "F#m", "1"};
+    for (const char* name : {"default", "musescore", "sibelius"}) {
+        const KeyMap map = KeyMap::fromJson(readFile(std::string(TOCCATA_RESOURCES "/keymaps/") + name + ".json"));
+        for (unsigned seed = 0; seed < 6; ++seed) {
+            std::mt19937 random(seed);
+            const auto pick = [&](size_t n) { return size_t(random() % n); };
+            Session s;
+            InputEngine input{s.editor, s.commands, map};
+            for (int step = 0; step < 1200; ++step) {
+                std::string did;
+                if (input.prompt() != PromptKind::None) {
+                    did = answers[pick(answers.size())];
+                    input.submitPrompt(did);
+                    if (input.prompt() != PromptKind::None)
+                        input.cancelPrompt();
+                } else {
+                    did = map.all()[pick(map.all().size())].keys;
+                    std::stringstream in(did);
+                    for (std::string key; in >> key;)
+                        input.press(key);
+                }
+                INFO(name << ", seed " << seed << ", step " << step << ": " << did);
+                const Score& score = s.editor.score();
+                REQUIRE(problemsIn(score) == "");
+                REQUIRE(withoutBrokenTies(score).staves == score.staves);
+                REQUIRE(s.editor.doc.staff < score.staffCount());
+                REQUIRE_FALSE(s.editor.describePosition().empty());
+                if (step % 20 == 0) {
+                    const std::string text = writeScore(score);
+                    REQUIRE(writeScore(readScore(text)) == text);
+                    layoutScore(score, 100);
+                }
+                if (score.barCount() > 60 || score.staffCount() > 12)
+                    s.editor.open(makeScore({violin(), viola()}, 6));
+            }
+        }
+    }
+}
+
 TEST_CASE("Random scores with everything in them can be drawn")
 {
     for (unsigned seed = 11; seed <= 13; ++seed) {

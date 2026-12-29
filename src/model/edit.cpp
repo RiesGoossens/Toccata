@@ -27,6 +27,18 @@ Fraction roundedDown(Fraction t)
     return finest * Fraction(n.num() / n.den());
 }
 
+Fraction roundedUp(Fraction t)
+{
+    const Fraction down = roundedDown(t);
+    return down == t ? t : down + finest;
+}
+
+// A length that can be written: a dotted 64th, for example, cannot.
+Fraction writable(Fraction length)
+{
+    return std::max(finest, roundedDown(length));
+}
+
 void sortNotes(Event& event)
 {
     std::ranges::sort(event.notes, {}, [](const Note& n) {
@@ -358,11 +370,12 @@ void repair(Score& score, int staff, int voice, int firstBar, int lastBar)
     dropBrokenSlurs(score, staff, voice);
 }
 
-// Writes a piece over what is there, across as many bars as it needs. `at` and the piece's length
-// must be multiples of a 64th.
+// Writes a piece over what is there, across as many bars as it needs.
 void write(Score& score, int staff, int voice, Moment at, Piece piece)
 {
     at.offset = roundedDown(at.offset);
+    if (piece.inner.empty())
+        piece.length = writable(piece.length);
     std::vector<Piece> left{std::move(piece)};
     while (!left.empty()) {
         Piece next = std::move(left.front());
@@ -408,7 +421,7 @@ std::optional<InTriplet> findTriplet(const Score& score, int staff, int voice, M
 // Writes inside a triplet, as far as there is room. The length is as written.
 void writeInTriplet(Score& score, int staff, int voice, int bar, InTriplet in, Fraction length, Event event)
 {
-    Piece piece{in.at, std::min(length, in.written() - in.at), std::move(event)};
+    Piece piece{in.at, std::min(writable(length), in.written() - in.at), std::move(event)};
     in.triplet().inner = overlay(std::move(in.triplet().inner), piece);
     setVoice(score, staff, voice, bar, in.pieces);
 }
@@ -641,7 +654,7 @@ std::optional<Written> writeNote(const Score& score, int staff, int voice, Momen
         return out;
     };
     Event event = newEvent(notes);
-    Fraction length = duration.length();
+    Fraction length = writable(duration.length());
     const Fraction room = Duration{duration.value, 0}.length() * Fraction(2); // three of them
     if (const auto in = findTriplet(out.score, staff, voice, at)) {
         const Piece& old = in->pieces[in->index];
@@ -688,7 +701,7 @@ Score withLength(const Score& score, int staff, int voice, Moment at, Duration d
 {
     Score out = score;
     Event event;
-    if (const Event* old = eventAt(score, staff, voice, at))
+    if (const Event* old = eventAt(score, staff, voice, at, &at.offset))
         event = *old;
     for (Note& note : event.notes)
         note.tiedToNext = false;
@@ -745,6 +758,9 @@ Range wholeTriplets(const Score& score, Range range)
             }
         }
     }
+    // The range can come from a triplet in a voice that is not copied.
+    range.start.offset = roundedDown(range.start.offset);
+    range.end = advance(score, {range.end.bar, roundedUp(range.end.offset)}, 0);
     return range;
 }
 
@@ -812,6 +828,9 @@ Score clearRange(const Score& score, const Range& range)
                 clearInTriplet(out, staff, voice, to.bar, last->first, to.offset);
                 to.offset = last->first;
             }
+            // An edge can also come from a triplet in another voice.
+            from.offset = roundedDown(from.offset);
+            to.offset = roundedUp(to.offset);
             if (from < to)
                 write(out, staff, voice, from, {0, distance(score, from, to)});
             repair(out, staff, voice, range.start.bar - 1, end.bar);
@@ -845,6 +864,7 @@ Score insertBars(const Score& score, int bar, int count)
 
 Score removeBars(const Score& score, int first, int end)
 {
+    end = std::min(end, score.barCount());
     if (first <= 0 && end >= score.barCount())
         return clearRange(removeBars(score, 1, end), {0, {0, 0}, {1, 0}, score.staffCount() - 1});
     if (first >= end)
@@ -1042,10 +1062,17 @@ Score mapTiedEvent(const Score& score, int staff, int voice, Moment at,
                    const std::function<Pitch(const Pitch&, int bar)>& change)
 {
     Score out = score;
+    // Every part gets the same spelling, also where the key changes in between.
+    std::vector<std::pair<Pitch, Pitch>> changed;
     for (const Moment& m : tiedChain(score, staff, voice, at)) {
         changeEvent(out, staff, voice, m, [&](Event& event) {
-            for (Note& note : event.notes)
-                note.content = change(note.pitch(), m.bar);
+            for (Note& note : event.notes) {
+                const Pitch old = note.pitch();
+                auto known = std::ranges::find(changed, old, [](const auto& c) { return c.first; });
+                if (known == changed.end())
+                    known = changed.insert(changed.end(), {old, change(old, m.bar)});
+                note.content = known->second;
+            }
         });
     }
     return out;

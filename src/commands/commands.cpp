@@ -192,6 +192,14 @@ void moveOrExtend(Editor& e, const Args& args, int staff, Moment to, bool wholeB
     selectFromAnchor(e);
 }
 
+// The start of the current note. While writing, the cursor can be inside a longer note or rest.
+Moment currentStart(const Editor& e)
+{
+    Moment at = e.currentMoment();
+    eventAt(e.score(), e.doc.staff, e.doc.voice, at, &at.offset);
+    return at;
+}
+
 void leaveWriteMode(Editor& e)
 {
     e.mode = Mode::Edit;
@@ -203,7 +211,7 @@ void leaveWriteMode(Editor& e)
 Result selectMode(Editor& e, const Args&)
 {
     if (e.mode == Mode::Write) {
-        e.doc.cursor = e.currentMoment();
+        e.doc.cursor = currentStart(e);
         leaveWriteMode(e);
     }
     if (e.anchor && e.anchor->keep) {
@@ -801,7 +809,7 @@ Result enterEditMode(Editor& e, const Args&)
 {
     if (e.mode == Mode::Write) {
         const int last = e.score().barCount() - 1;
-        const Moment at = e.currentMoment();
+        const Moment at = currentStart(e);
         moveCursor(e, at.bar > last ? Moment{last, 0} : at);
         leaveWriteMode(e);
     } else {
@@ -1424,6 +1432,25 @@ const Command* CommandRegistry::find(std::string_view id) const
     return it == m_commands.end() ? nullptr : &*it;
 }
 
+namespace {
+// After an edit, what the cursor and the selection were on can start earlier or be gone.
+void settle(Editor& e)
+{
+    const Moment end{e.score().barCount(), 0};
+    if (e.mode == Mode::Edit && e.doc.cursor < end)
+        e.doc.cursor = currentStart(e);
+    std::optional<Range>& selection = e.doc.selection;
+    if (selection && (selection->start >= end || selection->lastStaff() >= e.score().staffCount())) {
+        selection.reset();
+        e.anchor.reset();
+    } else if (selection) {
+        selection->end = std::min(selection->end, end);
+    }
+    if (e.anchor && (e.anchor->at >= end || e.anchor->staff >= e.score().staffCount()))
+        e.anchor.reset();
+}
+}
+
 Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args& args) const
 {
     const Command* command = find(id);
@@ -1448,6 +1475,7 @@ Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args&
     editor.pushUndo(std::move(before));
     if (edit)
         editor.lastEdit = std::move(edit);
+    settle(editor);
     // The selection is finished, but stays for the next command.
     if (editor.anchor)
         editor.anchor->keep = false;
