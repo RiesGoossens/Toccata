@@ -158,13 +158,17 @@ void selectFromAnchor(Editor& e)
         const Event* event = eventAt(score, staff, e.doc.voice, at, &start);
         if (anchor.wholeBars || !event)
             return std::pair(Moment{at.bar, 0}, Moment{at.bar + 1, 0});
-        return std::pair(Moment{at.bar, start}, advance(score, {at.bar, start}, event->duration.length()));
+        return std::pair(Moment{at.bar, start}, advance(score, {at.bar, start}, event->length()));
     };
     const auto a = ends(anchor.staff, anchor.at);
     const auto b = ends(e.doc.staff, e.doc.cursor);
     const auto [top, bottom] = std::minmax(anchor.staff, e.doc.staff);
     const auto voice = e.doc.selection ? e.doc.selection->voice : std::nullopt;
-    e.doc.selection = Range{top, std::min(a.first, b.first), std::max(a.second, b.second), bottom - top, voice};
+    // While writing, the cursor can be after the last bar.
+    const Moment end{e.score().barCount(), 0};
+    e.doc.selection = Range{top, std::min(a.first, b.first), std::min(std::max(a.second, b.second), end), bottom - top, voice};
+    if (e.doc.selection->start >= end)
+        e.doc.selection.reset();
 }
 
 bool extends(const Editor& e, const Args& args)

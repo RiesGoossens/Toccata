@@ -76,6 +76,17 @@ TEST_CASE("Notes become triplets and back")
     CHECK(s.part(0) == "C5/4 D5/4 r/2 | -");
 }
 
+TEST_CASE("A selection ends with the triplet note it is on")
+{
+    Real s({"violin"}, 2);
+    s.keys("I 5 Ctrl+3 C D E 5 Ctrl+3 F Esc H H Shift+Right");
+    REQUIRE(s.editor.doc.selection);
+    CHECK(s.editor.doc.selection->start == Moment{0, {1, 6}});
+    CHECK(s.editor.doc.selection->end == Moment{0, {1, 2}});
+    s.keys("Delete");
+    CHECK(s.part(0).starts_with("{C5/4 r/4 r/4} F5/4"));
+}
+
 TEST_CASE("Triplets are copied whole")
 {
     Real s({"violin"}, 3);
@@ -434,16 +445,15 @@ TEST_CASE("Files of the first version still open")
     CHECK(describeStaff(s, 0).starts_with("D2/4 "));
 }
 
-TEST_CASE("A selection past the end after a change of time signature is cut short")
+TEST_CASE("Selecting back from the end of a full score stays inside it")
 {
-    Real s({"violin"}, 4, BarInfo{3, 8});
-    s.keys("I 5 C C C C C C Esc Ctrl+A");
-    s.answer("Shift+T", "4/4");
+    Real s({"violin"}, 2);
+    s.keys("I 7 C D Shift+Left");
     REQUIRE(s.editor.doc.selection);
-    CHECK(s.editor.doc.selection->end.bar <= s.score().barCount());
+    CHECK(s.editor.doc.selection->end == Moment{2, 0});
     s.keys("Ctrl+Delete");
-    CHECK(s.score().barCount() == 1);
     CHECK(problemsIn(s.score()) == "");
+    CHECK(s.part(0) == "C5/1");
 }
 
 TEST_CASE("Random keys in every preset keep the score sound")
