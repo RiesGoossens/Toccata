@@ -29,11 +29,20 @@ The bar at the bottom of the window shows which keys you can press next. You can
 
 ## Keys
 
-The full list is in [`resources/keymaps/default.json`](resources/keymaps/default.json).
+`F1` shows every key, and saves the list as a PDF to print. `Ctrl+K` finds any command by name and runs it.
+
+**Change keys** with `Ctrl+,`: choose an action, press `Enter`, press the new key, press `Enter`. Toccata tells you
+when a key is already used. You can start from keys that resemble MuseScore's or Sibelius's (there `Ctrl+Shift+P`
+finds commands, because `Ctrl+K` is taken), reset one action or all, and export your keys to another computer.
+
+These are the standard keys, from [`default.json`](resources/keymaps/default.json):
 
 | Both modes | |
 |---|---|
 | `Space` | Play / stop |
+| `Ctrl+K` / `F1` / `Ctrl+,` | Find a command / show all keys / change keys |
+| `F2` | Show or hide the Keypad |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in, out, back to normal |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New, open, save, save as |
 | `Shift+K` / `Shift+T` | Key signature (`D`, `Bb`, `F#m`), time signature (`3/4`) |
@@ -70,8 +79,15 @@ After `Y`, `D`, `R`, `S` or `T`, type a count and then `N` (notes), `M` (bars) o
 selection they act at once.
 
 Number pad, in both modes: `2`–`7` note length, `8` flat, `9` sharp, `1` natural, `0` rest, `.` dot, `Enter` tie.
+The Keypad (`F2`) shows this on the screen. While it is open, `+` and `-` on the number pad turn to a second page
+for moving around the score.
 
-Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note.
+Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note. `Ctrl` with the wheel zooms.
+
+## Easier to see and hear
+
+Find these with `Ctrl+K`: **Larger interface** and **Smaller interface** (up to twice the size), and **High contrast**, which
+follows your system until you choose. A screen reader is told the note you are on and the result of each action.
 
 ## Build it yourself
 
@@ -90,7 +106,7 @@ pixi run test
 
 ## How it is organised
 
-`src/model` holds the score, `src/files` reads and writes it, `src/commands` everything you can do to it, `src/input` turns keys into
+`src/model` holds the score, `src/files` reads and writes it, `src/commands` everything you can do to it, `src/input` lists the actions and turns keys into
 commands, `src/layout` places the symbols, `src/render` paints them, `src/playback` plays, `src/platform`
 hides differences between systems, and `src/app` is the window. The first five do not use Qt.
 

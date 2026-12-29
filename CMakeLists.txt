@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 0.2.0 LANGUAGES C CXX)
+project(Toccata VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_AUTOMOC ON)
 add_compile_definitions(QT_NO_KEYWORDS NOMINMAX)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
 find_package(nlohmann_json REQUIRED)
 find_package(Catch2 3 REQUIRED)
 find_package(Threads REQUIRED)
@@ -37,7 +37,7 @@ toccata_library(commands
     SOURCES src/commands/editor.cpp src/commands/commands.cpp
     LINK toccata_model)
 toccata_library(input
-    SOURCES src/input/keymap.cpp src/input/input.cpp
+    SOURCES src/input/actions.cpp src/input/keymap.cpp src/input/keysettings.cpp src/input/input.cpp
     LINK toccata_commands nlohmann_json::nlohmann_json)
 toccata_library(layout
     SOURCES src/layout/layout.cpp
@@ -54,16 +54,19 @@ toccata_library(render
     SOURCES src/render/painter.cpp
     LINK toccata_layout Qt6::Gui)
 toccata_library(app
-    SOURCES src/app/documents.cpp src/app/controller.cpp src/app/scoreview.cpp src/app/window.cpp
+    SOURCES src/app/documents.cpp src/app/appearance.cpp src/app/keyscreen.cpp src/app/controller.cpp
+            src/app/scoreview.cpp src/app/musicsymbol.cpp src/app/window.cpp
     LINK toccata_files toccata_input toccata_playback toccata_platform toccata_render Qt6::Quick Qt6::QuickControls2)
 file(GLOB sounds RELATIVE "${CMAKE_SOURCE_DIR}" CONFIGURE_DEPENDS resources/sounds/*.sf3)
 qt_add_resources(toccata_app resources
     PREFIX /
     FILES
         src/app/qml/Main.qml src/app/qml/StartPage.qml src/app/qml/NewScorePage.qml
-        src/app/qml/ChoiceBox.qml src/app/qml/KeyCap.qml src/app/qml/Style.js
+        src/app/qml/ChoiceBox.qml src/app/qml/KeyCap.qml src/app/qml/TextButton.qml
+        src/app/qml/CommandPalette.qml src/app/qml/KeysPage.qml src/app/qml/CheatSheet.qml
+        src/app/qml/Keypad.qml src/app/qml/SearchBox.qml src/app/theme/Theme.qml
         resources/fonts/Bravura.otf
-        resources/keymaps/default.json
+        resources/keymaps/default.json resources/keymaps/musescore.json resources/keymaps/sibelius.json
         ${sounds})
 
 add_executable(Toccata WIN32 src/app/main.cpp)
@@ -76,6 +79,7 @@ add_executable(toccata_tests
     tests/model_test.cpp
     tests/commands_test.cpp
     tests/input_test.cpp
+    tests/keys_test.cpp
     tests/layout_test.cpp
     tests/playback_test.cpp
     tests/files_test.cpp
@@ -86,12 +90,14 @@ add_test(NAME unit COMMAND toccata_tests)
 set_tests_properties(unit PROPERTIES TIMEOUT 60)
 
 # The real window, driven by simulated keys and mouse.
-add_executable(toccata_e2e tests/first_melody_test.cpp tests/safe_to_use_test.cpp)
+add_executable(toccata_e2e tests/first_melody_test.cpp tests/safe_to_use_test.cpp
+    tests/keyboard_complete_test.cpp)
 target_link_libraries(toccata_e2e PRIVATE toccata_app Catch2::Catch2 Qt6::Test)
 target_compile_definitions(toccata_e2e PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
-add_test(NAME first_melody COMMAND toccata_e2e "~[safe]")
+add_test(NAME first_melody COMMAND toccata_e2e "~[safe]~[keys]")
 add_test(NAME safe_to_use COMMAND toccata_e2e "[safe]")
-set_tests_properties(first_melody safe_to_use PROPERTIES
+add_test(NAME keyboard_complete COMMAND toccata_e2e "[keys]")
+set_tests_properties(first_melody safe_to_use keyboard_complete PROPERTIES
     TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;TOCCATA_AUDIO=null")
 

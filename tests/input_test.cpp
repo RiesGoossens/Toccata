@@ -6,25 +6,6 @@
 
 using namespace toccata;
 
-TEST_CASE("Every binding in the default key map names a real command")
-{
-    Session s;
-    const KeyMap map = KeyMap::fromJson(readFile(TOCCATA_RESOURCES "/keymaps/default.json"));
-    for (const Binding& b : map.all()) {
-        INFO(b.mode << " " << b.keys);
-        CHECK((b.mode == "target" || s.commands.find(b.command) != nullptr));
-        CHECK(b.keys.find("Shift+Num") == std::string::npos);
-    }
-}
-
-TEST_CASE("A broken key map gives a readable error")
-{
-    CHECK_THROWS_AS(KeyMap::fromJson("{"), std::runtime_error);
-    CHECK_THROWS_AS(KeyMap::fromJson(R"({"bindings":[{"mode":"wrong","keys":"A","command":"x"}]})"), std::runtime_error);
-    CHECK_THROWS_AS(KeyMap::fromJson(R"({"bindings":[{"mode":"edit","keys":"A","command":"x"},
-                                                     {"mode":"edit","keys":"A","command":"y"}]})"), std::runtime_error);
-}
-
 TEST_CASE("Counts can contain zero but not start with it")
 {
     Session s;

@@ -4,17 +4,33 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import Toccata
-import "Style.js" as Style
 
 Window {
     id: root
 
     required property Controller app
 
-    readonly property color ink: Style.ink
-    readonly property color quiet: Style.quiet
-    readonly property color edge: Style.edge
-    readonly property color modeColor: app.writing ? "#c44d00" : "#005ab5"
+    readonly property color modeColor: app.writing ? Theme.write : Theme.edit
+
+    Binding { target: Theme; property: "highContrast"; value: root.app.view.highContrast }
+    Binding { target: Theme; property: "size"; value: root.app.view.size }
+
+    // For the text fields, buttons and menus that Qt draws.
+    palette {
+        window: Theme.paper
+        windowText: Theme.ink
+        base: Theme.paper
+        text: Theme.ink
+        button: Theme.cap
+        buttonText: Theme.ink
+        light: Theme.chosen
+        midlight: Theme.chosen
+        mid: Theme.edge
+        dark: Theme.ink
+        highlight: Theme.accent
+        highlightedText: Theme.paper
+        placeholderText: Theme.quiet
+    }
 
     width: 1200
     height: 800
@@ -22,12 +38,18 @@ Window {
     minimumHeight: 420
     visible: true
     title: app.windowTitle
-    color: "white"
+    color: Theme.paper
 
     // Gives the keyboard to whatever is in front.
     function focusFront() {
         if (choiceBox.visible)
             choiceBox.forceActiveFocus()
+        else if (app.overlay === Controller.PaletteOverlay)
+            commandPalette.begin()
+        else if (app.overlay === Controller.KeysOverlay)
+            keysPage.begin()
+        else if (app.overlay === Controller.CheatSheetOverlay)
+            cheatSheet.begin()
         else if (app.page === Controller.StartPage)
             startPage.forceActiveFocus()
         else if (app.page === Controller.NewScorePage)
@@ -40,6 +62,8 @@ Window {
 
     readonly property int page: app.page
     onPageChanged: focusFront()
+    readonly property int overlay: app.overlay
+    onOverlayChanged: focusFront()
     Component.onCompleted: focusFront()
 
     onClosing: close => close.accepted = app.readyToClose()
@@ -47,7 +71,10 @@ Window {
     Connections {
         target: root.app
         function onCloseNow() { root.close() }
-        function onFileWanted(saving, suggestion) {
+        function onAnnounce(text) { score.Accessible.announce(text, Accessible.Assertive) }
+        function onFileWanted(saving, suggestion, filter, suffix) {
+            fileDialog.nameFilters = [filter, qsTr("All files (*)")]
+            fileDialog.defaultSuffix = suffix
             fileDialog.fileMode = saving ? FileDialog.SaveFile : FileDialog.OpenFile
             fileDialog.currentFolder = saving ? "" : suggestion
             if (saving)
@@ -59,8 +86,6 @@ Window {
     FileDialog {
         id: fileDialog
         objectName: "fileDialog"
-        nameFilters: [qsTr("Toccata scores (*.toccata)"), qsTr("All files (*)")]
-        defaultSuffix: "toccata"
         onAccepted: root.app.fileChosen(selectedFile)
         onRejected: root.app.fileCancelled()
         onVisibleChanged: {
@@ -73,33 +98,45 @@ Window {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 0
+        spacing: Theme.px(0)
 
-        ScoreView {
-            id: score
-            controller: root.app
-            focus: true
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        RowLayout {
+            spacing: 0
+            ScoreView {
+                id: score
+                controller: root.app
+                paper: Theme.paper
+                ink: Theme.music
+                editColor: Theme.edit
+                writeColor: Theme.write
+                focus: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
 
-            Accessible.role: Accessible.EditableText
-            Accessible.name: qsTr("Score")
-            Accessible.description: root.app.positionText
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Score")
+                Accessible.description: root.app.positionText
 
-            Rectangle {
-                visible: root.app.playing
-                x: score.playMarker.x
-                y: score.playMarker.y
-                width: score.playMarker.width
-                height: score.playMarker.height
-                color: "#117733"
+                Rectangle {
+                    visible: root.app.playing
+                    x: score.playMarker.x
+                    y: score.playMarker.y
+                    width: score.playMarker.width
+                    height: score.playMarker.height
+                    color: Theme.play
+                }
+            }
+            Keypad {
+                visible: root.app.view.keypad
+                app: root.app
+                Layout.fillHeight: true
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: root.edge
+            color: Theme.edge
         }
 
         // Status: mode, what the next note will be, where you are, what just happened.
@@ -107,29 +144,36 @@ Window {
             Layout.fillWidth: true
             Layout.margins: 10
             Layout.bottomMargin: 4
-            spacing: 14
+            spacing: Theme.px(14)
 
             Button {
-                text: qsTr("File")
+                text: qsTr("Menu")
                 focusPolicy: Qt.NoFocus
-                font.pixelSize: 13
-                implicitWidth: 52
-                implicitHeight: 26
+                font.pixelSize: Theme.px(13)
+                implicitWidth: Theme.px(58)
+                implicitHeight: Theme.px(26)
                 padding: 0
-                onClicked: fileMenu.popup(0, -fileMenu.height)
+                onClicked: menu.popup(0, -menu.height)
 
                 Menu {
-                    id: fileMenu
+                    id: menu
+                    implicitWidth: Theme.px(300)
                     onClosed: root.focusFront()
-                    MenuItem { text: qsTr("New score\tCtrl+N"); onTriggered: root.app.runCommand("file.new") }
-                    MenuItem { text: qsTr("Open\tCtrl+O"); onTriggered: root.app.runCommand("file.open") }
-                    MenuItem { text: qsTr("Save\tCtrl+S"); onTriggered: root.app.runCommand("file.save") }
-                    MenuItem { text: qsTr("Save as\tCtrl+Shift+S"); onTriggered: root.app.runCommand("file.saveAs") }
+                    Repeater {
+                        model: root.app.menu
+                        MenuItem {
+                            required property var modelData
+                            implicitHeight: Theme.px(30)
+                            font.pixelSize: Theme.px(13)
+                            text: modelData.title + "\t" + modelData.keys
+                            onTriggered: root.app.runAction(modelData.action)
+                        }
+                    }
                 }
             }
 
             Rectangle {
-                implicitWidth: modeText.implicitWidth + 20
+                implicitWidth: modeText.implicitWidth + Theme.px(20)
                 implicitHeight: modeText.implicitHeight + 8
                 radius: 4
                 color: root.modeColor
@@ -137,28 +181,28 @@ Window {
                     id: modeText
                     anchors.centerIn: parent
                     text: root.app.writing ? qsTr("WRITE") : root.app.selecting ? qsTr("SELECT") : qsTr("EDIT")
-                    color: "white"
+                    color: Theme.onBadge
                     font.bold: true
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                 }
             }
             Text {
                 visible: root.app.writing
                 text: root.app.inputText
-                color: root.ink
-                font.pixelSize: 14
+                color: Theme.ink
+                font.pixelSize: Theme.px(14)
                 font.bold: true
             }
             Text {
                 text: root.app.positionText
-                color: root.quiet
-                font.pixelSize: 14
+                color: Theme.quiet
+                font.pixelSize: Theme.px(14)
             }
             Text {
                 visible: root.app.playing
                 text: qsTr("Playing")
-                color: "#117733"
-                font.pixelSize: 14
+                color: Theme.play
+                font.pixelSize: Theme.px(14)
                 font.bold: true
             }
             Text {
@@ -166,8 +210,8 @@ Window {
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideLeft
                 text: root.app.pendingText !== "" ? root.app.pendingText + " …" : root.app.message
-                color: root.app.pendingText === "" && root.app.messageIsError ? "#b3261e" : root.ink
-                font.pixelSize: 14
+                color: root.app.pendingText === "" && root.app.messageIsError ? Theme.error : Theme.ink
+                font.pixelSize: Theme.px(14)
                 font.bold: root.app.pendingText !== ""
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
@@ -179,24 +223,24 @@ Window {
             Layout.fillWidth: true
             Layout.margins: 10
             Layout.topMargin: 4
-            spacing: 14
+            spacing: Theme.px(14)
 
             Repeater {
                 model: root.app.hints
                 Row {
                     id: hint
                     required property var modelData
-                    spacing: 5
+                    spacing: Theme.px(5)
                     Repeater {
                         model: hint.modelData.keys
                         KeyCap {
-                            required property string modelData
-                            text: modelData
-                            clickable: modelData !== "1-9"
+                            required property var modelData
+                            text: modelData.text
+                            clickable: modelData.key !== "1-9"
                             onClicked: {
                                 if (!root.app.asking)
-                                    root.app.pressKey(modelData)
-                                else if (modelData === "Esc")
+                                    root.app.pressKey(modelData.key)
+                                else if (modelData.key === "Esc")
                                     root.app.cancelQuestion()
                                 else
                                     field.accepted()
@@ -206,8 +250,8 @@ Window {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: hint.modelData.label
-                        color: root.quiet
-                        font.pixelSize: 12
+                        color: Theme.quiet
+                        font.pixelSize: Theme.px(12)
                     }
                 }
             }
@@ -229,10 +273,10 @@ Window {
         visible: root.app.asking
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.25
-        width: 380
+        width: Math.min(Theme.px(380), parent.width - 40)
         height: content.implicitHeight + 32
         radius: 8
-        color: "white"
+        color: Theme.paper
         border.color: root.modeColor
         border.width: 2
 
@@ -250,20 +294,20 @@ Window {
             id: content
             anchors.fill: parent
             anchors.margins: 16
-            spacing: 8
+            spacing: Theme.px(8)
 
             Text {
                 text: root.app.question
-                color: root.ink
-                font.pixelSize: 14
+                color: Theme.ink
+                font.pixelSize: Theme.px(14)
                 font.bold: true
             }
             TextField {
                 id: field
                 objectName: "answer"
                 Layout.fillWidth: true
-                font.pixelSize: 16
-                color: root.ink
+                font.pixelSize: Theme.px(16)
+                color: Theme.ink
                 Accessible.name: root.app.question
                 onTextEdited: box.refreshChoices()
                 onAccepted: {
@@ -282,15 +326,15 @@ Window {
                     required property var modelData
                     required property int index
                     Layout.fillWidth: true
-                    implicitHeight: 30
+                    implicitHeight: Theme.px(30)
                     radius: 4
-                    color: index === box.chosen ? "#dbe9f8" : "transparent"
+                    color: index === box.chosen ? Theme.chosen : "transparent"
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         x: 8
                         text: (parent.index === box.chosen ? "› " : "   ") + parent.modelData.name
-                        color: root.ink
-                        font.pixelSize: 14
+                        color: Theme.ink
+                        font.pixelSize: Theme.px(14)
                     }
                 }
             }
@@ -299,8 +343,8 @@ Window {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: root.app.message
-                color: "#b3261e"
-                font.pixelSize: 13
+                color: Theme.error
+                font.pixelSize: Theme.px(13)
             }
         }
     }
@@ -316,6 +360,25 @@ Window {
         anchors.fill: parent
         app: root.app
         visible: root.app.page === Controller.NewScorePage
+    }
+    CommandPalette {
+        id: commandPalette
+        app: root.app
+        visible: root.app.overlay === Controller.PaletteOverlay
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.min(80, parent.height * 0.1)
+    }
+    KeysPage {
+        id: keysPage
+        anchors.fill: parent
+        app: root.app
+        visible: root.app.overlay === Controller.KeysOverlay
+    }
+    CheatSheet {
+        id: cheatSheet
+        anchors.fill: parent
+        app: root.app
+        visible: root.app.overlay === Controller.CheatSheetOverlay
     }
     ChoiceBox {
         id: choiceBox

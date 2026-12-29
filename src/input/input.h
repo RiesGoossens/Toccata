@@ -16,6 +16,20 @@ public:
     // Handles one key, named as in the key map.
     void press(const std::string& key);
 
+    // Takes effect at once, and forgets a half-typed action.
+    void setKeymap(KeyMap keymap);
+    const KeyMap& keymap() const { return m_keymap; }
+    // The page of the number pad: 1, or 2 where its keys move around.
+    void setKeypadPage(int page) { m_keypadPage = page; }
+    int keypadPage() const { return m_keypadPage; }
+
+    // What a key does now if nothing is half typed, or null.
+    const Binding* bindingFor(const std::string& key) const;
+    // Whether holding the key down may repeat it: only for moving around.
+    bool mayRepeat(const std::string& key) const;
+    // The keys to show for an action, best first: those of this mode before those for both.
+    std::vector<std::string> keysFor(const std::string& command, const Args& args = {}) const;
+
     // Runs a command that does not come from a key, such as one from a menu or the mouse.
     void run(const std::string& command, const Args& args = {});
 
@@ -47,6 +61,7 @@ private:
     const CommandRegistry& m_commands;
     KeyMap m_keymap;
 
+    int m_keypadPage = 1;
     std::string m_sequence;             // keys of an unfinished sequence
     const Command* m_action = nullptr;  // waiting for a count and target, or for the prompt
     Args m_args;

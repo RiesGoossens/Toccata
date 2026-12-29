@@ -15,7 +15,7 @@ QRawFont& musicFont()
     return font;
 }
 
-void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
+const QPainterPath& outlineOf(char32_t symbol)
 {
     // Outlines rather than text: they scale smoothly and do not depend on the system's text engine.
     static QHash<char32_t, QPainterPath> cache;
@@ -27,10 +27,16 @@ void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
         const QPainterPath outline = glyphs.isEmpty() ? QPainterPath() : musicFont().pathForGlyph(glyphs.front());
         path = cache.insert(symbol, QTransform::fromScale(scale, scale).map(outline));
     }
+    return *path;
+}
+
+void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
+{
+    const QPainterPath& path = outlineOf(symbol);
     if (size == 1)
-        painter.fillPath(path->translated(at), painter.brush());
+        painter.fillPath(path.translated(at), painter.brush());
     else
-        painter.fillPath((QTransform::fromScale(size, size) * QTransform::fromTranslate(at.x(), at.y())).map(*path), painter.brush());
+        painter.fillPath((QTransform::fromScale(size, size) * QTransform::fromTranslate(at.x(), at.y())).map(path), painter.brush());
 }
 
 } // namespace
@@ -41,6 +47,19 @@ void loadMusicFont()
         musicFont() = QRawFont(QStringLiteral(":/resources/fonts/Bravura.otf"), 1000, QFont::PreferNoHinting);
     if (!musicFont().isValid())
         qFatal("The music font could not be loaded.");
+}
+
+void paintSymbol(QPainter& painter, char32_t symbol, const QRectF& box, const QColor& color)
+{
+    const QPainterPath& path = outlineOf(symbol);
+    const double size = box.height() / 6;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(box.center());
+    painter.scale(size, size);
+    painter.translate(-path.boundingRect().center());
+    painter.fillPath(path, color);
+    painter.restore();
 }
 
 void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& colors)

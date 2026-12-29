@@ -10,17 +10,10 @@
 #include <QStandardPaths>
 #include <QKeyEvent>
 #include <QVariantMap>
+#include <algorithm>
 
 namespace toccata {
 namespace {
-
-QByteArray resource(const QString& path)
-{
-    QFile file(QStringLiteral(":/resources/") + path);
-    if (!file.open(QIODevice::ReadOnly))
-        qFatal("Missing resource: %s", qPrintable(path));
-    return file.readAll();
-}
 
 std::string soundOf(int program)
 {
@@ -45,9 +38,14 @@ Controller::Controller(AppOptions options, QObject* parent)
     , m_options(std::move(options))
     , m_documents(m_options.dataFolder)
     , m_player(soundOf, m_options.silent)
-    , m_editor(emptyScore(), &m_player, this)
-    , m_input(m_editor, m_commands, KeyMap::fromJson(resource(QStringLiteral("keymaps/default.json")).toStdString()))
+    , m_editor(emptyScore(), &m_player, this, this)
+    , m_input(m_editor, m_commands, KeyMap())
+    , m_view(m_options.dataFolder)
+    , m_keys(*this, m_options.dataFolder)
 {
+    m_input.setKeymap(m_keys.settings().keys());
+    connect(&m_keys, &KeyScreen::changed, this, [this] { m_input.setKeymap(m_keys.settings().keys()); });
+    connect(&m_view, &Appearance::changed, this, &Controller::changed);
     m_autosaveTimer.setSingleShot(true);
     m_autosaveTimer.setInterval(2000);
     connect(&m_autosaveTimer, &QTimer::timeout, this, &Controller::autosave);
@@ -98,9 +96,11 @@ QVariantList Controller::hints() const
 {
     QVariantList out;
     for (const Hint& hint : m_input.hints()) {
-        QStringList keys;
-        for (const std::string& key : hint.keys)
-            keys.append(QString::fromStdString(key));
+        QVariantList keys;
+        for (const std::string& key : hint.keys) {
+            keys.append(QVariantMap{{QStringLiteral("key"), QString::fromStdString(key)},
+                                    {QStringLiteral("text"), QString::fromStdString(keysForDisplay(key))}});
+        }
         out.append(QVariantMap{{QStringLiteral("keys"), keys},
                                {QStringLiteral("label"), QString::fromStdString(hint.label)}});
     }
@@ -125,12 +125,10 @@ bool Controller::handleKey(const QKeyEvent& event)
     const std::string name = keyName(event);
     if (name.empty() || m_page != ScorePage)
         return false;
-    if (m_choice)
+    if (m_choice || m_overlay != NoOverlay)
         return true;
     // Holding a key repeats movement, but must not write a run of notes.
-    const bool moves = name.ends_with("Left") || name.ends_with("Right") || name.ends_with("Up")
-        || name.ends_with("Down") || name == "H" || name == "L";
-    if (event.isAutoRepeat() && !moves)
+    if (event.isAutoRepeat() && !m_input.mayRepeat(name))
         return true;
     m_notice.clear();
     m_input.press(name);
@@ -140,7 +138,7 @@ bool Controller::handleKey(const QKeyEvent& event)
 
 void Controller::pressKey(const QString& name)
 {
-    if (m_page != ScorePage || m_choice)
+    if (m_page != ScorePage || m_choice || m_overlay != NoOverlay)
         return;
     m_notice.clear();
     m_input.press(name.toStdString());
@@ -193,6 +191,7 @@ void Controller::update()
         && !(m_autosaved && m_autosaved->isSameVersion(m_editor.score())))
         m_autosaveTimer.start();
     Q_EMIT changed();
+    speak();
 }
 
 void Controller::timerEvent(QTimerEvent*)
@@ -258,44 +257,51 @@ void Controller::leaveScore(const Action& next)
 void Controller::saveThen(const Action& next)
 {
     if (m_path.isEmpty())
-        chooseFile(true, next);
+        chooseScore(true, next);
     else
         saveTo(m_path, next);
 }
 
-void Controller::chooseFile(bool saving, const Action& next)
+void Controller::chooseScore(bool saving, const Action& next)
 {
-    m_dialogSaves = saving;
-    m_afterDialog = next;
-    if (m_options.chooseFile) {
-        const QString path = m_options.chooseFile(saving);
-        if (path.isEmpty())
-            fileCancelled();
-        else
-            fileChosen(QUrl::fromLocalFile(path));
-        return;
-    }
-    QString folder = m_path.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-                                      : QFileInfo(m_path).path();
+    QString suggestion = m_path.isEmpty() ? QString() : QFileInfo(m_path).path() + u'/';
     if (saving) {
         QString name = documentName();
         for (QChar& c : name) {
             if (QStringLiteral("<>:\"/\\|?*").contains(c) || c < u' ')
                 c = u'_';
         }
-        folder += u'/' + name + QStringLiteral(".toccata");
+        suggestion += name + QStringLiteral(".toccata");
     }
-    Q_EMIT fileWanted(saving, QUrl::fromLocalFile(folder));
+    pickFile({saving, suggestion, tr("Toccata scores (*.toccata)"), QStringLiteral("toccata"), [this, saving, next](const QString& path) {
+        if (saving)
+            saveTo(path, next);
+        else
+            openFile(path);
+    }});
+}
+
+void Controller::pickFile(FileWish wish)
+{
+    m_afterDialog = std::move(wish.then);
+    if (m_options.chooseFile) {
+        const QString path = m_options.chooseFile(wish.saving);
+        if (path.isEmpty())
+            fileCancelled();
+        else
+            fileChosen(QUrl::fromLocalFile(path));
+        return;
+    }
+    QString suggestion = wish.suggestion;
+    if (!suggestion.contains(u'/'))
+        suggestion = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + u'/' + suggestion;
+    Q_EMIT fileWanted(wish.saving, QUrl::fromLocalFile(suggestion), wish.filter, wish.suffix);
 }
 
 void Controller::fileChosen(const QUrl& file)
 {
-    const Action next = std::exchange(m_afterDialog, {});
-    const QString path = file.toLocalFile();
-    if (m_dialogSaves)
-        saveTo(path, next);
-    else
-        openFile(path);
+    if (const auto then = std::exchange(m_afterDialog, {}))
+        then(file.toLocalFile());
     update();
 }
 
@@ -347,7 +353,7 @@ void Controller::recover(const Documents::Recovered& copy)
     autosave();
     if (m_autosaved) {
         Documents::discard(copy);
-        notify(tr("Recovered. Press Ctrl+S to save it."));
+        notify(tr("Recovered. Press %1 to save it.").arg(keyFor("file.save")));
     }
 }
 
@@ -365,6 +371,8 @@ void Controller::showScore(Score score, const QString& path, bool isSaved)
         m_saved = m_editor.score();
     m_hasScore = true;
     m_page = ScorePage;
+    m_overlay = NoOverlay;
+    m_spoken.clear();
 }
 
 void Controller::autosave()
@@ -382,12 +390,15 @@ void Controller::autosave()
 
 void Controller::newScore()
 {
-    leaveScore([this] { m_page = NewScorePage; });
+    leaveScore([this] {
+        m_page = NewScorePage;
+        m_overlay = NoOverlay;
+    });
 }
 
 void Controller::open()
 {
-    leaveScore([this] { chooseFile(false, {}); });
+    leaveScore([this] { chooseScore(false, {}); });
 }
 
 void Controller::save()
@@ -397,13 +408,14 @@ void Controller::save()
 
 void Controller::saveAs()
 {
-    chooseFile(true, {});
+    chooseScore(true, {});
 }
 
 bool Controller::readyToClose()
 {
     if (m_choice)
         return false;
+    m_keys.cancelCapture();
     if (m_closing || !hasUnsavedChanges()) {
         m_autosaveTimer.stop();
         m_documents.clearRecovery(); // it may hold changes that were undone since
@@ -518,6 +530,243 @@ QVariantMap Controller::createScore(const QVariantMap& form)
     showScore(std::move(score), {}, true);
     update();
     return {};
+}
+
+QString Controller::keyFor(const std::string& command, const Args& args) const
+{
+    const std::vector<std::string> keys = m_input.keysFor(command, args);
+    return keys.empty() ? QString() : QString::fromStdString(keysForDisplay(keys.front()));
+}
+
+bool Controller::worksHere(const std::string& command) const
+{
+    if (m_page == ScorePage)
+        return true;
+    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "view.size"
+        || command == "view.contrast" || command == "file.open" || (command == "file.new" && m_page == StartPage);
+}
+
+bool Controller::eventFilter(QObject* window, QEvent* event)
+{
+    if (event->type() != QEvent::KeyPress)
+        return QObject::eventFilter(window, event);
+    const auto& key = static_cast<const QKeyEvent&>(*event);
+    if (m_keys.capturing()) {
+        if (m_choice)
+            return false;
+        m_keys.capture(key);
+        return true;
+    }
+    // The score has its own way in. Other pages know only commands for the window, and only on keys
+    // that cannot be text.
+    if (m_choice || m_overlay != NoOverlay || m_page == ScorePage || key.isAutoRepeat())
+        return false;
+    const std::string name = keyName(key);
+    const bool text = name.size() < 2 || !(name.find("Ctrl+") == 0 || name.find("Alt+") == 0 || name[0] == 'F');
+    const Binding* binding = text ? nullptr : m_input.keymap().find("edit", name);
+    if (!binding || !worksHere(binding->what().command))
+        return false;
+    const toccata::Action action = binding->what();
+    perform(action.command, action.args);
+    return true;
+}
+
+QVariantList Controller::paletteItems(const QString& filter) const
+{
+    struct Found {
+        int action;
+        int score;
+    };
+    std::vector<Found> found;
+    QStringList titles;
+    const std::vector<toccata::Action>& actions = allActions();
+    const std::string mode = writing() ? "write" : "edit";
+    for (const std::string& wanted : {mode, std::string("any")}) {
+        for (int i = 0; i < int(actions.size()); ++i) {
+            const toccata::Action& action = actions[size_t(i)];
+            const QString title = QString::fromStdString(action.title);
+            if (action.mode != wanted || action.command == "app.palette" || !worksHere(action.command) || titles.contains(title))
+                continue;
+            if (const auto score = searchScore(action, filter.toStdString())) {
+                titles.append(title); // some actions come in one form for each mode and one for both
+                found.push_back({i, *score});
+            }
+        }
+    }
+    std::ranges::stable_sort(found, {}, &Found::score);
+    QVariantList out;
+    for (const Found& f : found) {
+        const toccata::Action& action = actions[size_t(f.action)];
+        QStringList keys;
+        for (int i = 0; i < int(actions.size()); ++i) {
+            const toccata::Action& same = actions[size_t(i)];
+            if (same.title != action.title || (same.mode != mode && same.mode != "any"))
+                continue;
+            for (const std::string& k : m_input.keymap().keysOf(i)) {
+                if (k.find("Num") == std::string::npos && keys.size() < 2)
+                    keys.append(QString::fromStdString(keysForDisplay(k)));
+            }
+        }
+        const Command* command = m_commands.find(action.command);
+        out.append(QVariantMap{{QStringLiteral("action"), f.action},
+                               {QStringLiteral("title"), QString::fromStdString(action.title)},
+                               {QStringLiteral("keys"), keys},
+                               {QStringLiteral("reason"), command->unavailable ? QString::fromStdString(command->unavailable(m_editor)) : QString()}});
+    }
+    return out;
+}
+
+void Controller::runAction(int index)
+{
+    if (index < 0 || index >= int(allActions().size()) || m_choice)
+        return;
+    const toccata::Action& action = allActions()[size_t(index)];
+    if (!worksHere(action.command))
+        return;
+    m_overlay = NoOverlay;
+    perform(action.command, action.args);
+}
+
+void Controller::closeOverlay()
+{
+    m_keys.cancelCapture();
+    m_overlay = NoOverlay;
+    update();
+}
+
+void Controller::showPalette() { m_overlay = PaletteOverlay; }
+void Controller::showKeys() { m_overlay = KeysOverlay; }
+void Controller::showCheatSheet() { m_overlay = CheatSheetOverlay; }
+
+void Controller::toggleKeypad()
+{
+    m_view.setKeypad(!m_view.keypad());
+    m_input.setKeypadPage(1); // the number pad must not do something that cannot be seen
+}
+
+void Controller::turnKeypad(int)
+{
+    // There are two pages, so next and previous are the same.
+    if (!m_view.keypad())
+        m_view.setKeypad(true);
+    m_input.setKeypadPage(m_input.keypadPage() == 1 ? 2 : 1);
+    notify(m_input.keypadPage() == 1 ? tr("The number pad sets notes.") : tr("The number pad moves around."));
+}
+
+void Controller::zoom(int by) { notify(tr("Zoom %1%").arg(m_view.changeZoom(by))); }
+void Controller::resizeInterface(int by) { notify(tr("Size of the interface: %1%").arg(m_view.changeSize(by))); }
+
+void Controller::toggleContrast()
+{
+    m_view.setHighContrast(!m_view.highContrast());
+    notify(m_view.highContrast() ? tr("High contrast is on.") : tr("High contrast is off."));
+}
+
+QVariantList Controller::menu() const
+{
+    static const std::pair<const char*, Args> items[] = {
+        {"file.new", {}}, {"file.open", {}}, {"file.save", {}}, {"file.saveAs", {}}, {"app.palette", {}},
+        {"app.cheatSheet", {}}, {"app.keys", {}}, {"app.keypad", {}}, {"view.zoom", {{"by", "1"}}}, {"view.zoom", {{"by", "-1"}}},
+        {"view.size", {{"by", "1"}}}, {"view.size", {{"by", "-1"}}}, {"view.contrast", {}}};
+    QVariantList out;
+    for (const auto& [command, args] : items) {
+        const int action = findAction("any", command, args);
+        out.append(QVariantMap{{QStringLiteral("action"), action},
+                               {QStringLiteral("command"), QString::fromLatin1(command)},
+                               {QStringLiteral("title"), QString::fromStdString(allActions()[size_t(action)].title)},
+                               {QStringLiteral("keys"), keyFor(command, args)}});
+    }
+    return out;
+}
+
+QVariantList Controller::keypad() const
+{
+    if (!m_view.keypad())
+        return {};
+    struct Place {
+        const char* key;
+        int row, column, rows, columns;
+    };
+    static const Place places[] = {{"Num/", 0, 1, 1, 1}, {"Num*", 0, 2, 1, 1}, {"Num-", 0, 3, 1, 1}, {"Num7", 1, 0, 1, 1},
+                                   {"Num8", 1, 1, 1, 1}, {"Num9", 1, 2, 1, 1}, {"Num+", 1, 3, 2, 1}, {"Num4", 2, 0, 1, 1},
+                                   {"Num5", 2, 1, 1, 1}, {"Num6", 2, 2, 1, 1}, {"Num1", 3, 0, 1, 1}, {"Num2", 3, 1, 1, 1},
+                                   {"Num3", 3, 2, 1, 1}, {"NumEnter", 3, 3, 2, 1}, {"Num0", 4, 0, 1, 2}, {"Num.", 4, 2, 1, 1}};
+    static const std::map<std::string, std::pair<int, NoteValue>> values = {
+        {"whole", {0xE1D2, NoteValue::Whole}},   {"half", {0xE1D3, NoteValue::Half}},
+        {"quarter", {0xE1D5, NoteValue::Quarter}}, {"eighth", {0xE1D7, NoteValue::Eighth}},
+        {"sixteenth", {0xE1D9, NoteValue::Sixteenth}}, {"thirtysecond", {0xE1DB, NoteValue::ThirtySecond}}};
+    const Event* event = writing() ? nullptr : m_editor.currentEvent();
+    const Note* note = event && !event->isRest() ? &event->notes.front() : nullptr;
+
+    QVariantList out;
+    for (const Place& place : places) {
+        int symbol = 0;
+        bool on = false;
+        QString label;
+        QString title;
+        QString other;
+        if (const Binding* binding = m_input.bindingFor(place.key)) {
+            const toccata::Action& action = binding->what();
+            const std::string& c = action.command;
+            title = QString::fromStdString(action.title);
+            label = c == "app.keypadPage" ? tr("Page") : QString::fromStdString(action.hint.empty() ? action.title : action.hint);
+            for (const std::string& k : m_input.keysFor(c, action.args)) {
+                if (k.find("Num") == std::string::npos) {
+                    other = QString::fromStdString(keysForDisplay(k));
+                    break;
+                }
+            }
+            if (c == "input.duration" || c == "note.duration") {
+                const auto& [glyph, value] = values.at(action.args.text("value"));
+                symbol = glyph;
+                on = writing() ? m_editor.inputDuration.value == value : event && event->duration.value == value;
+            } else if (c == "input.accidental" || c == "note.accidental") {
+                const int alter = *action.args.number("alter");
+                symbol = alter < 0 ? 0xE260 : alter > 0 ? 0xE262 : 0xE261;
+                on = writing() ? m_editor.inputAccidental == alter : note && alter != 0 && note->pitch().alter == alter;
+            } else if (c == "input.dot" || c == "note.dot") {
+                symbol = 0xE1E7;
+                on = writing() ? m_editor.inputDuration.dots > 0 : event && event->duration.dots > 0;
+            } else if (c == "note.rest" || c == "note.makeRest") {
+                symbol = 0xE4E5;
+                on = event && event->isRest();
+            } else if (c == "note.tie") {
+                on = note && note->tiedToNext;
+            }
+        }
+        out.append(QVariantMap{{QStringLiteral("key"), QString::fromLatin1(place.key)},
+                               {QStringLiteral("symbol"), symbol},
+                               {QStringLiteral("text"), label},
+                               {QStringLiteral("title"), title},
+                               {QStringLiteral("other"), other},
+                               {QStringLiteral("on"), on},
+                               {QStringLiteral("row"), place.row},
+                               {QStringLiteral("column"), place.column},
+                               {QStringLiteral("rows"), place.rows},
+                               {QStringLiteral("columns"), place.columns}});
+    }
+    return out;
+}
+
+void Controller::speak()
+{
+    QStringList parts;
+    if (m_page == ScorePage && m_overlay == NoOverlay && !m_choice && !asking()) {
+        if (m_spokenWriting != writing())
+            parts.append(writing() ? tr("Write mode, %1").arg(inputText()) : tr("Edit mode"));
+        m_spokenWriting = writing();
+        if (!pendingText().isEmpty())
+            parts.append(pendingText());
+        else if (!message().isEmpty())
+            parts.append(message());
+        if (m_spoken != positionText())
+            parts.append(positionText());
+        m_spoken = positionText();
+    } else if (!message().isEmpty()) {
+        parts.append(message());
+    }
+    if (!parts.isEmpty())
+        Q_EMIT announce(parts.join(QStringLiteral(". ")));
 }
 
 void Controller::cancelNewScore()

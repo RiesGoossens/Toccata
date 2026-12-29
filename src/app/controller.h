@@ -1,5 +1,7 @@
 #pragma once
+#include "app/appearance.h"
 #include "app/documents.h"
+#include "app/keyscreen.h"
 #include "input/input.h"
 #include "playback/player.h"
 
@@ -23,7 +25,7 @@ struct AppOptions {
 };
 
 // Connects the window to the editor and to files. Holds no musical logic of its own.
-class Controller : public QObject, private FileActions {
+class Controller : public QObject, private FileActions, private WindowActions {
     Q_OBJECT
     Q_PROPERTY(Page page READ page NOTIFY changed)
     Q_PROPERTY(QString windowTitle READ windowTitle NOTIFY changed)
@@ -38,6 +40,12 @@ class Controller : public QObject, private FileActions {
     Q_PROPERTY(bool asking READ asking NOTIFY changed)
     Q_PROPERTY(bool askingForStaff READ askingForStaff NOTIFY changed)
     Q_PROPERTY(QString question READ question NOTIFY changed)
+    Q_PROPERTY(Overlay overlay READ overlay NOTIFY changed)
+    Q_PROPERTY(toccata::KeyScreen* keys READ keys CONSTANT)
+    Q_PROPERTY(toccata::Appearance* view READ viewPointer CONSTANT)
+    Q_PROPERTY(QVariantList keypad READ keypad NOTIFY changed)
+    Q_PROPERTY(int keypadPage READ keypadPage NOTIFY changed)
+    Q_PROPERTY(QVariantList menu READ menu NOTIFY changed)
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(QVariantMap choice READ choice NOTIFY changed)
     Q_PROPERTY(QVariantList startItems READ startItems NOTIFY startItemsChanged)
@@ -45,6 +53,29 @@ class Controller : public QObject, private FileActions {
 public:
     enum Page { StartPage, NewScorePage, ScorePage };
     Q_ENUM(Page)
+
+    // What lies over the page.
+    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay };
+    Q_ENUM(Overlay)
+
+    // A question with buttons, each with a key. The first is what Enter does.
+    struct Choice {
+        QString text;
+        struct Button {
+            QString key;
+            QString label;
+            std::function<void()> action;
+        };
+        QList<Button> buttons;
+    };
+    // A file to ask the user for.
+    struct FileWish {
+        bool saving = false;
+        QString suggestion; // a folder, or when saving a file; a name alone goes to the documents folder
+        QString filter;
+        QString suffix;
+        std::function<void(const QString&)> then; // not called if the user cancels
+    };
 
     explicit Controller(AppOptions options, QObject* parent = nullptr);
 
@@ -67,13 +98,33 @@ public:
     // The start screen's list, as {kind, title, detail, key}.
     QVariantList startItems() const { return m_startItems; }
 
+    Overlay overlay() const { return m_overlay; }
+    KeyScreen* keys() { return &m_keys; }
+    const Appearance& view() const { return m_view; }
+    Appearance* viewPointer() { return &m_view; }
+    // The keys of the number pad and what they do now, as {key, symbol, text, title, other, on, row,
+    // column, rows, columns}. Empty while it is closed.
+    QVariantList keypad() const;
+    int keypadPage() const { return m_input.keypadPage(); }
+    // The menu's items, as {action, title, keys}.
+    QVariantList menu() const;
+
+    void ask(Choice choice);
+    void notify(const QString& message, bool isError = false);
+    void pickFile(FileWish wish);
+    void update();
+
     // Returns false for keys that cannot be bound, such as Shift alone.
     bool handleKey(const QKeyEvent& event);
     // Runs a command that does not come from a key.
     void perform(const std::string& command, const Args& args = {});
 
     Q_INVOKABLE void pressKey(const QString& name); // named as in the key map
-    Q_INVOKABLE void runCommand(const QString& id) { perform(id.toStdString()); }
+    // Commands that match the text, best first, as {action, title, keys, reason}. The reason says why
+    // it cannot run now.
+    Q_INVOKABLE QVariantList paletteItems(const QString& filter) const;
+    Q_INVOKABLE void runAction(int action); // in allActions()
+    Q_INVOKABLE void closeOverlay();
     Q_INVOKABLE void answer(const QString& text);
     Q_INVOKABLE void answerStaff(int staff);
     Q_INVOKABLE void cancelQuestion();
@@ -102,36 +153,41 @@ public:
 Q_SIGNALS:
     void changed();
     void startItemsChanged();
-    void fileWanted(bool saving, const QUrl& suggestion);
+    void fileWanted(bool saving, const QUrl& suggestion, const QString& filter, const QString& suffix);
+    // For screen readers: what just changed.
+    void announce(const QString& text);
     void closeNow();
 
 protected:
     void timerEvent(QTimerEvent*) override;
+    bool eventFilter(QObject* window, QEvent* event) override;
 
 private:
     using Action = std::function<void()>;
-    struct Choice {
-        QString text;
-        struct Button {
-            QString key;
-            QString label;
-            Action action;
-        };
-        QList<Button> buttons;
-    };
 
     void newScore() override;
     void open() override;
     void save() override;
     void saveAs() override;
 
-    void update();
-    void notify(const QString& message, bool isError = false);
-    void ask(Choice choice);
+    void showPalette() override;
+    void showKeys() override;
+    void showCheatSheet() override;
+    void toggleKeypad() override;
+    void turnKeypad(int by) override;
+    void zoom(int by) override;
+    void resizeInterface(int by) override;
+    void toggleContrast() override;
+
+    // Whether a command makes sense on the page that is open.
+    bool worksHere(const std::string& command) const;
+    // The best key for an action, for people, or an empty string.
+    QString keyFor(const std::string& command, const Args& args = {}) const;
+    void speak();
     // Runs the action once unsaved changes are saved or given up.
     void leaveScore(const Action& next);
     void saveThen(const Action& next);
-    void chooseFile(bool saving, const Action& next);
+    void chooseScore(bool saving, const Action& next);
     void saveTo(const QString& path, const Action& next);
     bool openFile(const QString& path);
     void recover(const Documents::Recovered& copy);
@@ -146,6 +202,13 @@ private:
     Editor m_editor;
     CommandRegistry m_commands;
     InputEngine m_input;
+    Appearance m_view;
+    QString m_notice;
+    bool m_noticeIsError = false;
+    KeyScreen m_keys;
+    Overlay m_overlay = NoOverlay;
+    QString m_spoken; // the last position that was announced
+    bool m_spokenWriting = false;
     int m_timer = 0;
 
     Page m_page = StartPage;
@@ -154,11 +217,8 @@ private:
     std::optional<Score> m_saved; // as it is in the file; nothing for recovered work
     std::optional<Score> m_autosaved;
     QTimer m_autosaveTimer;
-    QString m_notice;
-    bool m_noticeIsError = false;
     std::optional<Choice> m_choice;
-    bool m_dialogSaves = false;
-    Action m_afterDialog;
+    std::function<void(const QString&)> m_afterDialog;
     bool m_closing = false;
     QVariantList m_startItems;
     QList<Documents::Recovered> m_recovered;

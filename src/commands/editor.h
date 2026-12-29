@@ -30,6 +30,20 @@ public:
     virtual void saveAs() = 0;
 };
 
+// What the commands for the window need from the app.
+class WindowActions {
+public:
+    virtual ~WindowActions() = default;
+    virtual void showPalette() = 0;
+    virtual void showKeys() = 0;
+    virtual void showCheatSheet() = 0;
+    virtual void toggleKeypad() = 0;
+    virtual void turnKeypad(int by) = 0;
+    virtual void zoom(int by) = 0;       // 0 goes back to normal
+    virtual void resizeInterface(int by) = 0;
+    virtual void toggleContrast() = 0;
+};
+
 // Copied music: the score it came from, which is cheap to keep, and where it is in there.
 struct Clipping {
     Score score;
@@ -63,7 +77,8 @@ struct Document {
 // The open score plus the state of the user's session. Only commands change it.
 class Editor {
 public:
-    explicit Editor(Score score, Transport* transport = nullptr, FileActions* files = nullptr);
+    explicit Editor(Score score, Transport* transport = nullptr, FileActions* files = nullptr,
+                    WindowActions* window = nullptr);
 
     // Starts over with another score. Copied music and note length stay.
     void open(Score score);
@@ -77,6 +92,7 @@ public:
     std::optional<RepeatableEdit> lastEdit;
     Transport* transport;
     FileActions* files;
+    WindowActions* window;
 
     const Score& score() const { return doc.score; }
 

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "Style.js" as Style
+import Toccata
 
 // Recovered work, a new score, open, and recent files.
 Rectangle {
@@ -8,16 +8,27 @@ Rectangle {
 
     required property var app
 
-    color: "white"
+    color: Theme.paper
 
     onVisibleChanged: if (visible) list.currentIndex = 0
+
+    function speak() {
+        const item = app.startItems[list.currentIndex]
+        if (item)
+            Accessible.announce(item.title + " " + item.detail, Accessible.Assertive)
+    }
+    Accessible.role: Accessible.List
+    Accessible.name: qsTr("Start")
+    onActiveFocusChanged: if (activeFocus) speak()
 
     Keys.onPressed: event => {
         event.accepted = true
         if (event.key === Qt.Key_Down) {
             list.incrementCurrentIndex()
+            speak()
         } else if (event.key === Qt.Key_Up) {
             list.decrementCurrentIndex()
+            speak()
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             app.activateStartItem(list.currentIndex)
         } else if (event.key === Qt.Key_Delete) {
@@ -37,14 +48,14 @@ Rectangle {
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(30, parent.height * 0.12)
-        width: Math.min(620, parent.width - 60)
+        width: Math.min(Theme.px(620), parent.width - 60)
         height: parent.height - y - 30
-        spacing: 14
+        spacing: Theme.px(14)
 
         Text {
             text: "Toccata"
-            color: Style.ink
-            font.pixelSize: 34
+            color: Theme.ink
+            font.pixelSize: Theme.px(34)
             font.bold: true
         }
         ListView {
@@ -61,9 +72,9 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: list.width
-                height: modelData.detail === "" ? 44 : 58
+                height: modelData.detail === "" ? Theme.px(44) : Theme.px(58)
                 radius: 6
-                color: ListView.isCurrentItem ? Style.chosen : "transparent"
+                color: ListView.isCurrentItem ? Theme.chosen : "transparent"
 
                 Accessible.role: Accessible.ListItem
                 Accessible.name: modelData.title + " " + modelData.detail
@@ -72,32 +83,32 @@ Rectangle {
                     anchors.fill: parent
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
-                    spacing: 12
+                    spacing: Theme.px(12)
                     Text {
                         text: entry.ListView.isCurrentItem ? "›" : ""
-                        Layout.preferredWidth: 8
-                        color: Style.accent
-                        font.pixelSize: 18
+                        Layout.preferredWidth: Theme.px(8)
+                        color: Theme.accent
+                        font.pixelSize: Theme.px(18)
                         font.bold: true
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Theme.px(2)
                         Text {
                             Layout.fillWidth: true
                             text: entry.modelData.title
-                            color: Style.ink
+                            color: Theme.ink
                             elide: Text.ElideRight
-                            font.pixelSize: 16
+                            font.pixelSize: Theme.px(16)
                             font.bold: entry.modelData.kind === "recovered"
                         }
                         Text {
                             Layout.fillWidth: true
                             visible: text !== ""
                             text: entry.modelData.detail
-                            color: Style.quiet
+                            color: Theme.quiet
                             elide: Text.ElideMiddle
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                         }
                     }
                     KeyCap {
@@ -115,25 +126,35 @@ Rectangle {
             Layout.fillWidth: true
             visible: text !== ""
             text: page.app.message
-            color: page.app.messageIsError ? Style.error : Style.ink
+            color: page.app.messageIsError ? Theme.error : Theme.ink
             wrapMode: Text.WordWrap
-            font.pixelSize: 14
+            font.pixelSize: Theme.px(14)
         }
         Row {
-            spacing: 6
+            spacing: Theme.px(6)
             KeyCap { text: "↑ ↓" }
-            Text { text: qsTr("Choose"); color: Style.quiet; font.pixelSize: 12 }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Choose"); color: Theme.quiet; font.pixelSize: Theme.px(12) }
             KeyCap { text: "Enter" }
-            Text { text: qsTr("Open"); color: Style.quiet; font.pixelSize: 12 }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open"); color: Theme.quiet; font.pixelSize: Theme.px(12) }
             KeyCap {
                 visible: page.app.startItems.length > 0 && page.app.startItems[0].kind === "recovered"
                 text: "Delete"
             }
             Text {
+                anchors.verticalCenter: parent.verticalCenter
                 visible: page.app.startItems.length > 0 && page.app.startItems[0].kind === "recovered"
                 text: qsTr("Delete recovered work")
-                color: Style.quiet
-                font.pixelSize: 12
+                color: Theme.quiet
+                font.pixelSize: Theme.px(12)
+            }
+            Repeater {
+                model: page.app.menu.filter(item => item.keys !== "" && ["app.palette", "app.keys"].includes(item.command))
+                Row {
+                    required property var modelData
+                    spacing: Theme.px(6)
+                    KeyCap { text: parent.modelData.keys; clickable: true; onClicked: page.app.runAction(parent.modelData.action) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.title; color: Theme.quiet; font.pixelSize: Theme.px(12) }
+                }
             }
         }
     }

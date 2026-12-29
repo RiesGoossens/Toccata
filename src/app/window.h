@@ -12,6 +12,7 @@ public:
     explicit Window(AppOptions options);
 
     Controller& controller() { return m_controller; }
+    QQmlEngine& engine() { return m_engine; }
     QQuickWindow* window() const { return m_window; }
 
 private:

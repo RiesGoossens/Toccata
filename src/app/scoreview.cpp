@@ -10,17 +10,19 @@
 
 namespace toccata {
 namespace {
-constexpr double pixelsPerSpace = 8;
-const QColor editColor(0, 90, 181);   // blue
-const QColor writeColor(196, 77, 0);  // orange; the cursor's shape differs too
+constexpr double normalSpace = 8; // pixels
 }
 
 ScoreView::ScoreView(QQuickItem* parent) : QQuickPaintedItem(parent)
 {
     setActiveFocusOnTab(true);
-    setFillColor(Qt::white);
     setAcceptedMouseButtons(Qt::LeftButton);
     setAcceptHoverEvents(true);
+    connect(this, &ScoreView::colorsChanged, this, [this] {
+        setFillColor(m_paper);
+        update();
+    });
+    setFillColor(m_paper);
     m_playTimer.setInterval(16);
     connect(&m_playTimer, &QTimer::timeout, this, &ScoreView::updatePlayMarker);
 }
@@ -45,9 +47,14 @@ void ScoreView::geometryChange(const QRectF& now, const QRectF& before)
         refresh();
 }
 
+double ScoreView::space() const
+{
+    return normalSpace * (m_controller ? m_controller->view().zoom() : 1);
+}
+
 void ScoreView::updateLayout()
 {
-    m_layout = layoutScore(m_controller->editor().score(), std::max(50.0, width() / pixelsPerSpace));
+    m_layout = layoutScore(m_controller->editor().score(), std::max(50.0, width() / space()));
 }
 
 void ScoreView::refresh()
@@ -69,7 +76,7 @@ void ScoreView::refresh()
 
 void ScoreView::scrollTo(double top)
 {
-    const double limit = std::max(0.0, m_layout.height - height() / pixelsPerSpace);
+    const double limit = std::max(0.0, m_layout.height - height() / space());
     const double scroll = std::clamp(top, 0.0, limit);
     if (scroll == m_scroll)
         return;
@@ -82,7 +89,7 @@ void ScoreView::showSystem(int system)
     if (system < 0)
         return;
     const System& s = m_layout.systems[system];
-    const double visible = height() / pixelsPerSpace;
+    const double visible = height() / space();
     const double from = std::min(s.top - 5, s.highest - 1);
     const double to = std::max(s.bottom + 5, s.lowest + 1);
     if (from < m_scroll)
@@ -102,7 +109,7 @@ void ScoreView::updatePlayMarker()
         showSystem(system);
         const System& s = m_layout.systems[system];
         marker = QRectF(m_layout.xAt(at), s.top - 1.5 - m_scroll, 0.25, s.bottom - s.top + 3);
-        marker = QRectF(marker.topLeft() * pixelsPerSpace, marker.size() * pixelsPerSpace);
+        marker = QRectF(marker.topLeft() * space(), marker.size() * space());
     }
     if (marker == m_playMarker)
         return;
@@ -114,12 +121,12 @@ void ScoreView::paint(QPainter* painter)
 {
     if (!m_controller)
         return;
-    painter->scale(pixelsPerSpace, pixelsPerSpace);
+    painter->scale(space(), space());
     painter->translate(0, -m_scroll);
     painter->setRenderHint(QPainter::Antialiasing);
     paintSelection(*painter);
     paintCursor(*painter);
-    paintLayout(*painter, m_layout, {});
+    paintLayout(*painter, m_layout, {m_ink});
     paintNextNote(*painter);
 }
 
@@ -128,7 +135,7 @@ void ScoreView::paintSelection(QPainter& painter) const
     const auto& selection = m_controller->editor().doc.selection;
     if (!selection)
         return;
-    QColor fill = editColor;
+    QColor fill = m_editColor;
     fill.setAlpha(40);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
@@ -157,14 +164,14 @@ void ScoreView::paintCursor(QPainter& painter) const
         const double x = atEnd ? m_layout.barEnd.back() + 0.6
             : at.offset == Fraction(0) ? std::min(slot->x, m_layout.musicStart[at.bar] + 1.2) - 0.5
                                        : slot->x - 0.5;
-        painter.setPen(QPen(writeColor, 0.3));
+        painter.setPen(QPen(m_writeColor, 0.3));
         painter.drawLine(QPointF(x, slot->top - 2), QPointF(x, slot->top + 6));
         painter.drawLine(QPointF(x - 0.6, slot->top - 2), QPointF(x + 0.6, slot->top - 2));
         painter.drawLine(QPointF(x - 0.6, slot->top + 6), QPointF(x + 0.6, slot->top + 6));
     } else {
-        QColor fill = editColor;
+        QColor fill = m_editColor;
         fill.setAlpha(45);
-        painter.setPen(QPen(editColor, 0.12));
+        painter.setPen(QPen(m_editColor, 0.12));
         painter.setBrush(fill);
         painter.drawRoundedRect(QRectF(slot->x - 0.4, slot->top - 2, 2.2, 8), 0.4, 0.4);
     }
@@ -182,7 +189,7 @@ void ScoreView::keyPressEvent(QKeyEvent* event)
 
 std::optional<Layout::Hit> ScoreView::hitAt(QPointF position) const
 {
-    return m_layout.hitTest({position.x() / pixelsPerSpace, position.y() / pixelsPerSpace + m_scroll});
+    return m_layout.hitTest({position.x() / space(), position.y() / space() + m_scroll});
 }
 
 Moment ScoreView::writePlace(const Layout::Hit& hit) const
@@ -215,7 +222,7 @@ void ScoreView::placeCursor(QPointF position, bool extend)
 
 void ScoreView::mousePressEvent(QMouseEvent* event)
 {
-    if (!m_controller || m_controller->asking())
+    if (!m_controller || m_controller->asking() || m_controller->overlay() != Controller::NoOverlay)
         return;
     forceActiveFocus();
     m_pressed = event->position();
@@ -278,13 +285,21 @@ void ScoreView::paintNextNote(QPainter& painter) const
         note.lines.push_back({{x - 0.4, top + ledger}, {x + 1.6, top + ledger}, 0.16});
     for (double ledger = 5; ledger <= y; ++ledger)
         note.lines.push_back({{x - 0.4, top + ledger}, {x + 1.6, top + ledger}, 0.16});
-    QColor faint = writeColor;
+    QColor faint = m_writeColor;
     faint.setAlpha(140);
     paintLayout(painter, note, {faint});
 }
 
 void ScoreView::wheelEvent(QWheelEvent* event)
 {
+    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+        m_wheel += event->angleDelta().y(); // touchpads send many small steps
+        if (std::abs(m_wheel) >= 120) {
+            m_controller->perform("view.zoom", {{"by", m_wheel > 0 ? "1" : "-1"}});
+            m_wheel = 0;
+        }
+        return;
+    }
     scrollTo(m_scroll - event->angleDelta().y() / 120.0 * 6);
     updatePlayMarker();
 }

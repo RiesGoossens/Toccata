@@ -2,7 +2,7 @@
 
 namespace toccata {
 
-Editor::Editor(Score score, Transport* transport, FileActions* files) : transport(transport), files(files)
+Editor::Editor(Score score, Transport* transport, FileActions* files, WindowActions* window) : transport(transport), files(files), window(window)
 {
     doc.score = std::move(score);
 }

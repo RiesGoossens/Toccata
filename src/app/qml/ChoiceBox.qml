@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "Style.js" as Style
+import Toccata
 
 // A question with buttons. Each button has a key; Enter takes the first one.
 Rectangle {
@@ -14,11 +14,11 @@ Rectangle {
     }
 
     visible: buttons.length > 0
-    width: Math.max(420, content.implicitWidth + 40)
+    width: Math.max(Theme.px(420), content.implicitWidth + Theme.px(40))
     height: content.implicitHeight + 40
     radius: 8
-    color: "white"
-    border.color: Style.accent
+    color: Theme.paper
+    border.color: Theme.accent
     border.width: 2
 
     Accessible.role: Accessible.Dialog
@@ -44,31 +44,31 @@ Rectangle {
         id: content
         anchors.centerIn: parent
         width: parent.width - 40
-        spacing: 16
+        spacing: Theme.px(16)
 
         Text {
             Layout.fillWidth: true
             text: box.app.choice.text ?? ""
-            color: Style.ink
-            font.pixelSize: 15
+            color: Theme.ink
+            font.pixelSize: Theme.px(15)
             wrapMode: Text.WordWrap
         }
         Row {
-            spacing: 10
+            spacing: Theme.px(10)
             Repeater {
                 model: box.buttons
                 Rectangle {
                     required property var modelData
                     required property int index
-                    width: row.implicitWidth + 24
-                    height: 34
+                    width: row.implicitWidth + Theme.px(24)
+                    height: Theme.px(34)
                     radius: 4
-                    color: index === 0 ? Style.chosen : "white"
-                    border.color: Style.edge
+                    color: index === 0 ? Theme.chosen : Theme.paper
+                    border.color: Theme.edge
                     Row {
                         id: row
                         anchors.centerIn: parent
-                        spacing: 8
+                        spacing: Theme.px(8)
                         KeyCap {
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.key
@@ -76,8 +76,8 @@ Rectangle {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.label
-                            color: Style.ink
-                            font.pixelSize: 14
+                            color: Theme.ink
+                            font.pixelSize: Theme.px(14)
                         }
                     }
                     MouseArea {

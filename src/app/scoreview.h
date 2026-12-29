@@ -12,6 +12,10 @@ namespace toccata {
 class ScoreView : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(toccata::Controller* controller READ controller WRITE setController NOTIFY controllerChanged)
+    Q_PROPERTY(QColor paper MEMBER m_paper NOTIFY colorsChanged)
+    Q_PROPERTY(QColor ink MEMBER m_ink NOTIFY colorsChanged)
+    Q_PROPERTY(QColor editColor MEMBER m_editColor NOTIFY colorsChanged)
+    Q_PROPERTY(QColor writeColor MEMBER m_writeColor NOTIFY colorsChanged)
     // The playback marker, in item coordinates.
     Q_PROPERTY(QRectF playMarker READ playMarker NOTIFY playMarkerChanged)
 
@@ -26,6 +30,7 @@ public:
 
 Q_SIGNALS:
     void controllerChanged();
+    void colorsChanged();
     void playMarkerChanged();
 
 protected:
@@ -38,6 +43,7 @@ protected:
     void geometryChange(const QRectF& now, const QRectF& before) override;
 
 private:
+    double space() const; // pixels between two staff lines
     void refresh();
     void updateLayout();
     void updatePlayMarker();
@@ -59,6 +65,11 @@ private:
     std::optional<QPointF> m_pointer; // while the mouse is in use over the score
     QPointF m_pressed;
     bool m_dragging = false;
+    int m_wheel = 0;
+    QColor m_paper = Qt::white;
+    QColor m_ink = Qt::black;
+    QColor m_editColor;
+    QColor m_writeColor; // the cursor's shape differs too
 };
 
 } // namespace toccata

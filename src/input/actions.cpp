@@ -1,0 +1,209 @@
+#include "input/actions.h"
+
+#include <algorithm>
+#include <sstream>
+
+namespace toccata {
+namespace {
+
+std::string lower(std::string s)
+{
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+    }
+    return s;
+}
+
+std::vector<Action> makeActions()
+{
+    std::vector<Action> out;
+    const auto add = [&](std::string mode, std::string command, Args args, std::string title, std::string hint = "",
+                         std::string words = "") {
+        out.push_back({std::move(mode), std::move(command), std::move(args), std::move(title), std::move(hint), std::move(words)});
+    };
+    struct Value {
+        const char *id, *title, *hint, *words;
+    };
+    static const Value values[] = {{"thirtysecond", "32nd note", "32nd", "demisemiquaver thirty-second"},
+                                   {"sixteenth", "16th note", "16th", "semiquaver sixteenth"},
+                                   {"eighth", "8th note", "8th", "quaver eighth"},
+                                   {"quarter", "Quarter note", "Quarter", "crotchet 4th"},
+                                   {"half", "Half note", "Half", "minim 2nd"},
+                                   {"whole", "Whole note", "Whole", "semibreve"}};
+    static const Value accidentals[] = {{"-1", "Flat", "Flat", "accidental"},
+                                        {"1", "Sharp", "Sharp", "accidental"},
+                                        {"0", "Natural", "Natural", "accidental"}};
+    const std::string steps = "ABCDEFG";
+
+    // Write mode
+    for (char step : steps)
+        add("write", "note.enter", {{"step", {step}}}, std::string("Write the note ") + step, "Note", "enter");
+    for (const Value& v : values)
+        add("write", "input.duration", {{"value", v.id}}, v.title, v.hint, v.words + std::string(" length duration"));
+    add("write", "note.rest", {}, "Write a rest", "Rest", "enter silence");
+    add("write", "input.dot", {}, "Dot the next note", "Dot", "dotted");
+    add("write", "note.enterTied", {}, "Same note again, tied", "Tie");
+    for (const Value& a : accidentals)
+        add("write", "input.accidental", {{"alter", a.id}}, a.title + std::string(" for the next note"), a.hint, a.words);
+    for (char step : steps)
+        add("write", "note.chord", {{"step", {step}}}, std::string("Add ") + step + " to the chord", step == 'A' ? "Add to chord" : "");
+    add("write", "cursor.note", {{"by", "-1"}}, "Previous note", "", "left back");
+    add("write", "cursor.note", {{"by", "1"}}, "Next note", "", "right forward");
+    add("write", "note.move", {{"steps", "-7"}}, "Octave down", "Octave down", "lower");
+    add("write", "note.move", {{"steps", "7"}}, "Octave up", "Octave up", "higher");
+    add("write", "mode.edit", {}, "Edit mode", "Edit mode", "stop writing");
+
+    // Edit mode
+    add("edit", "mode.write", {}, "Write mode", "Write", "note input enter notes");
+    add("edit", "select.start", {}, "Select", "Select", "selection");
+    add("edit", "music.copy", {}, "Copy", "Copy");
+    add("edit", "music.paste", {}, "Paste", "Paste");
+    add("edit", "music.delete", {}, "Delete", "Delete", "clear empty remove");
+    add("edit", "music.repeat", {}, "Repeat music", "Repeat", "duplicate");
+    add("edit", "edit.again", {}, "Repeat the last action", "Again");
+    add("edit", "music.send", {}, "Send to another instrument", "Send", "copy arrange staff");
+    add("edit", "music.transpose", {}, "Transpose", "Transpose", "interval");
+    add("edit", "cursor.goto", {}, "Go to bar", "Go to bar", "measure jump find");
+    add("edit", "cursor.note", {{"by", "-1"}}, "Previous note", "Note", "left back");
+    add("edit", "cursor.note", {{"by", "1"}}, "Next note", "Note", "right forward");
+    add("edit", "cursor.bar", {{"by", "-1"}}, "Previous bar", "Bar", "measure left back");
+    add("edit", "cursor.bar", {{"by", "1"}}, "Next bar", "Bar", "measure right forward");
+    add("edit", "cursor.staff", {{"by", "-1"}}, "Staff above", "Staff", "instrument up");
+    add("edit", "cursor.staff", {{"by", "1"}}, "Staff below", "Staff", "instrument down");
+    for (const Value& v : values)
+        add("edit", "note.duration", {{"value", v.id}}, std::string("Change to ") + (v.title[0] == '8' ? "an " : "a ") + lower(v.title), v.hint, v.words + std::string(" length duration"));
+    add("edit", "note.dot", {}, "Dot or undot the note", "Dot", "dotted");
+    add("edit", "note.tie", {}, "Tie to the next note", "Tie");
+    for (const Value& a : accidentals)
+        add("edit", "note.accidental", {{"alter", a.id}}, std::string("Make the note ") + char(a.title[0] + 32) + (a.title + 1), "", a.words);
+    add("edit", "note.makeRest", {}, "Turn the note into a rest", "", "silence");
+    add("edit", "mode.edit", {}, "Deselect", "", "nothing none");
+
+    // Both modes
+    add("any", "play.toggle", {}, "Play or stop", "Play / stop", "playback listen hear");
+    add("any", "app.palette", {}, "Search all commands", "All commands", "palette find");
+    add("any", "edit.undo", {}, "Undo", "Undo");
+    add("any", "edit.redo", {}, "Redo");
+    add("any", "file.save", {}, "Save", "Save");
+    add("any", "file.saveAs", {}, "Save as");
+    add("any", "file.open", {}, "Open a score", "", "file");
+    add("any", "file.new", {}, "New score", "", "file create");
+    add("any", "key.set", {}, "Key signature", "Key");
+    add("any", "time.set", {}, "Time signature", "Time signature", "meter");
+    add("any", "music.copy", {{"else", "note"}}, "Copy");
+    add("any", "music.cut", {{"else", "note"}}, "Cut");
+    add("any", "music.paste", {}, "Paste");
+    add("any", "music.delete", {{"else", "note"}}, "Delete", "", "clear empty remove");
+    add("any", "bars.insert", {}, "Insert bars", "", "measure add new");
+    add("any", "bars.append", {}, "Add a bar at the end", "", "measure append new");
+    add("any", "bars.remove", {{"else", "bar"}}, "Remove bars from every staff", "", "measure delete");
+    add("any", "cursor.note", {{"by", "-1"}}, "Previous note", "", "left back");
+    add("any", "cursor.note", {{"by", "1"}}, "Next note", "", "right forward");
+    add("any", "cursor.bar", {{"by", "-1"}}, "Previous bar", "", "measure left back");
+    add("any", "cursor.bar", {{"by", "1"}}, "Next bar", "", "measure right forward");
+    add("any", "cursor.staff", {{"by", "-1"}}, "Staff above", "", "instrument up");
+    add("any", "cursor.staff", {{"by", "1"}}, "Staff below", "", "instrument down");
+    add("any", "cursor.note", {{"by", "-1"}, {"extend", "1"}}, "Select to the previous note", "", "extend selection left");
+    add("any", "cursor.note", {{"by", "1"}, {"extend", "1"}}, "Select to the next note", "", "extend selection right");
+    add("any", "cursor.bar", {{"by", "-1"}, {"extend", "1"}}, "Select to the previous bar", "", "extend selection measure left");
+    add("any", "cursor.bar", {{"by", "1"}, {"extend", "1"}}, "Select to the next bar", "", "extend selection measure right");
+    add("any", "cursor.staff", {{"by", "-1"}, {"extend", "1"}}, "Select to the staff above", "", "extend selection up");
+    add("any", "cursor.staff", {{"by", "1"}, {"extend", "1"}}, "Select to the staff below", "", "extend selection down");
+    add("any", "note.move", {{"steps", "1"}}, "Step up", "", "pitch higher");
+    add("any", "note.move", {{"steps", "-1"}}, "Step down", "", "pitch lower");
+    add("any", "note.move", {{"semitones", "1"}}, "Semitone up", "", "pitch higher chromatic half");
+    add("any", "note.move", {{"semitones", "-1"}}, "Semitone down", "", "pitch lower chromatic half");
+    add("any", "note.move", {{"steps", "7"}}, "Octave up", "", "higher");
+    add("any", "note.move", {{"steps", "-7"}}, "Octave down", "", "lower");
+    add("any", "app.cheatSheet", {}, "Cheat sheet of all keys", "All keys", "help shortcuts print");
+    add("any", "app.keys", {}, "Change keys", "", "shortcuts bindings settings rebind presets musescore sibelius");
+    add("any", "app.keypad", {}, "Show or hide the Keypad", "", "number pad");
+    add("any", "app.keypadPage", {{"by", "1"}}, "Next Keypad page", "", "number pad");
+    add("any", "app.keypadPage", {{"by", "-1"}}, "Previous Keypad page", "", "number pad");
+    add("any", "view.zoom", {{"by", "1"}}, "Zoom in", "", "larger bigger");
+    add("any", "view.zoom", {{"by", "-1"}}, "Zoom out", "", "smaller");
+    add("any", "view.zoom", {{"by", "0"}}, "Normal zoom", "", "reset 100%");
+    add("any", "view.size", {{"by", "1"}}, "Larger interface", "", "scale text bigger accessibility");
+    add("any", "view.size", {{"by", "-1"}}, "Smaller interface", "", "scale text accessibility");
+    add("any", "view.contrast", {}, "High contrast on or off", "", "dark colours colors accessibility");
+
+    // After an action that needs to know how much music
+    add("target", "target", {{"value", "note"}}, "Notes", "Notes");
+    add("target", "target", {{"value", "bar"}}, "Bars", "Bars", "measures");
+    add("target", "target", {{"value", "staff"}}, "The whole staff", "Whole staff");
+
+    // Second Keypad page
+    add("pad2", "note.move", {{"steps", "1"}}, "Step up");
+    add("pad2", "note.move", {{"steps", "-1"}}, "Step down");
+    add("pad2", "note.move", {{"steps", "7"}}, "Octave up");
+    add("pad2", "note.move", {{"steps", "-7"}}, "Octave down");
+    add("pad2", "cursor.note", {{"by", "-1"}}, "Previous note");
+    add("pad2", "cursor.note", {{"by", "1"}}, "Next note");
+    add("pad2", "cursor.bar", {{"by", "-1"}}, "Previous bar");
+    add("pad2", "cursor.bar", {{"by", "1"}}, "Next bar");
+    add("pad2", "cursor.staff", {{"by", "-1"}}, "Staff above");
+    add("pad2", "cursor.staff", {{"by", "1"}}, "Staff below");
+    add("pad2", "play.toggle", {}, "Play or stop");
+    add("pad2", "edit.undo", {}, "Undo");
+    return out;
+}
+
+} // namespace
+
+const std::vector<Action>& allActions()
+{
+    static const std::vector<Action> actions = makeActions();
+    return actions;
+}
+
+int findAction(const std::string& mode, const std::string& command, const Args& args)
+{
+    const std::vector<Action>& all = allActions();
+    const auto it = std::ranges::find_if(all, [&](const Action& a) {
+        return a.mode == mode && a.command == command && a.args.all() == args.all();
+    });
+    return it == all.end() ? -1 : int(it - all.begin());
+}
+
+std::string modeTitle(const std::string& mode)
+{
+    if (mode == "write")
+        return "Write mode";
+    if (mode == "edit")
+        return "Edit mode";
+    if (mode == "target")
+        return "After an action and a count";
+    if (mode == "pad2")
+        return "Keypad page 2";
+    return "Both modes";
+}
+
+bool takesSequences(const std::string& mode)
+{
+    return mode != "target" && mode != "pad2";
+}
+
+std::optional<int> searchScore(const Action& action, const std::string& text)
+{
+    const std::string title = lower(action.title);
+    const std::string all = " " + title + " " + lower(action.words);
+    const std::string wanted = lower(text);
+    std::stringstream words(wanted);
+    int score = 0;
+    for (std::string word; words >> word;) {
+        if (all.find(" " + word) == std::string::npos) {
+            if (all.find(word) == std::string::npos)
+                return std::nullopt;
+            score += 10;
+        }
+        if (title.find(word) == std::string::npos)
+            score += 3;
+    }
+    const size_t first = wanted.find_first_not_of(' ');
+    if (first != std::string::npos && !title.starts_with(wanted.substr(first)))
+        score += 1;
+    return score;
+}
+
+} // namespace toccata

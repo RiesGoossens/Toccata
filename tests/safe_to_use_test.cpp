@@ -290,7 +290,7 @@ TEST_CASE("The file dialog opens and gives the keyboard back", "[safe]")
     CHECK(describeStaff(app.controller().editor().score(), 0).starts_with("C5/4"));
 }
 
-TEST_CASE("Hints and the File menu work with the mouse", "[safe]")
+TEST_CASE("Hints and the menu work with the mouse", "[safe]")
 {
     QTemporaryDir folder;
     Window app(testOptions(folder.path(), false));
@@ -320,7 +320,7 @@ TEST_CASE("Hints and the File menu work with the mouse", "[safe]")
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4"));
     Typist(window).type("b"); // the score still has the keyboard
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4 B4/4"));
-    click(QStringLiteral("File"));
+    click(QStringLiteral("Menu"));
     CHECK(QTest::qWaitFor([&] { return withText(window->contentItem(), QStringLiteral("New score\tCtrl+N")) != nullptr; }));
     save(window, "8-menu.png");
 }

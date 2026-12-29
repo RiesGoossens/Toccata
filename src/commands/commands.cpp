@@ -666,6 +666,12 @@ Result insertEmptyBars(Editor& e, const Args& args)
     return {true, "Inserted " + plural(count, "bar") + " at bar " + std::to_string(at.bar + 1) + "."};
 }
 
+Result appendBar(Editor& e, const Args&)
+{
+    e.doc.score = insertBars(e.score(), e.score().barCount(), 1);
+    return {true, "Added bar " + std::to_string(e.score().barCount()) + "."};
+}
+
 Result removeWholeBars(Editor& e, const Args& args)
 {
     const auto [range, error] = resolveRange(e, args);
@@ -779,9 +785,29 @@ auto fileCommand(void (FileActions::*action)())
     };
 }
 
+auto windowCommand(void (WindowActions::*action)())
+{
+    return [action](Editor& e, const Args&) {
+        if (!e.window)
+            return Result::fail("There is no window.");
+        (e.window->*action)();
+        return Result{};
+    };
+}
+
+auto windowCommand(void (WindowActions::*action)(int))
+{
+    return [action](Editor& e, const Args& args) {
+        if (!e.window)
+            return Result::fail("There is no window.");
+        (e.window->*action)(args.number("by").value_or(1));
+        return Result{};
+    };
+}
+
 std::string notWriteMode(const Editor& e)
 {
-    return e.mode == Mode::Write ? "" : "Press I to write notes.";
+    return e.mode == Mode::Write ? "" : "This works in write mode only.";
 }
 
 // Remembers how much music was selected, so that the same amount can be used elsewhere.
@@ -872,6 +898,7 @@ CommandRegistry::CommandRegistry()
         {"music.paste", "Paste", K::Edit, pasteMusic},
         {"music.delete", "Delete", K::Edit, deleteMusic, true},
         {"bars.insert", "Insert bars", K::Edit, insertEmptyBars},
+        {"bars.append", "Add a bar at the end", K::Edit, appendBar},
         {"bars.remove", "Remove bars", K::Edit, removeWholeBars, true},
         {"key.set", "Key signature", K::Edit, setKey, false, P::Key, "key"},
         {"time.set", "Time signature", K::Edit, setTime, false, P::Time, "time"},
@@ -890,6 +917,14 @@ CommandRegistry::CommandRegistry()
         {"file.open", "Open", K::App, fileCommand(&FileActions::open)},
         {"file.save", "Save", K::App, fileCommand(&FileActions::save)},
         {"file.saveAs", "Save as", K::App, fileCommand(&FileActions::saveAs)},
+        {"app.palette", "Search all commands", K::App, windowCommand(&WindowActions::showPalette)},
+        {"app.keys", "Change keys", K::App, windowCommand(&WindowActions::showKeys)},
+        {"app.cheatSheet", "Cheat sheet", K::App, windowCommand(&WindowActions::showCheatSheet)},
+        {"app.keypad", "Show or hide the Keypad", K::App, windowCommand(&WindowActions::toggleKeypad)},
+        {"app.keypadPage", "Turn the Keypad page", K::App, windowCommand(&WindowActions::turnKeypad)},
+        {"view.zoom", "Zoom", K::App, windowCommand(&WindowActions::zoom)},
+        {"view.size", "Size of the interface", K::App, windowCommand(&WindowActions::resizeInterface)},
+        {"view.contrast", "High contrast", K::App, windowCommand(&WindowActions::toggleContrast)},
         {"play.toggle", "Play or stop", K::App, togglePlayback},
     };
 }
