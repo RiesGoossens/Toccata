@@ -10,16 +10,16 @@ double Sequence::timeAt(Moment at) const
 {
     if (at.bar >= int(barLength.size()))
         return barStart.back();
-    const double length = barStart[at.bar + 1] - barStart[at.bar];
-    return barStart[at.bar] + length * (at.offset / barLength[at.bar]).toDouble();
+    const double duration = barStart[at.bar + 1] - barStart[at.bar];
+    return barStart[at.bar] + duration * (at.offset / barLength[at.bar]).toDouble();
 }
 
 Moment Sequence::momentAt(double seconds) const
 {
     const auto after = std::upper_bound(barStart.begin(), barStart.end(), seconds);
     const int bar = std::clamp(int(after - barStart.begin()) - 1, 0, int(barLength.size()) - 1);
-    const double length = barStart[bar + 1] - barStart[bar];
-    const double part = std::clamp((seconds - barStart[bar]) / length, 0.0, 1.0);
+    const double duration = barStart[bar + 1] - barStart[bar];
+    const double part = std::clamp((seconds - barStart[bar]) / duration, 0.0, 1.0);
     return {bar, barLength[bar] * Fraction(std::llround(part * 4096), 4096)};
 }
 

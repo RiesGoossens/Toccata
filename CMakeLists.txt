@@ -13,10 +13,11 @@ find_package(nlohmann_json REQUIRED)
 find_package(Catch2 3 REQUIRED)
 find_package(Threads REQUIRED)
 
+# Our own code is C++; the C files are third-party, so their warnings are not ours to fix.
 if(MSVC)
-    add_compile_options(/W4 /utf-8 /permissive-)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/permissive->" "$<$<COMPILE_LANGUAGE:C>:/W0>")
 else()
-    add_compile_options(-Wall -Wextra)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>" "$<$<COMPILE_LANGUAGE:C>:-w>")
 endif()
 
 # Libraries depend only on the ones above them. Qt starts at `platform` and `render`.
@@ -40,14 +41,9 @@ toccata_library(layout
     LINK toccata_model)
 toccata_library(playback
     SOURCES src/playback/sequence.cpp src/playback/synth.cpp src/playback/player.cpp
-            src/playback/third_party.c
+            src/playback/tsf_build.c src/playback/miniaudio_build.c
     LINK toccata_commands Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(toccata_playback SYSTEM PRIVATE third_party)
-if(NOT MSVC)
-    set_source_files_properties(src/playback/third_party.c PROPERTIES COMPILE_OPTIONS "-w")
-else()
-    set_source_files_properties(src/playback/third_party.c PROPERTIES COMPILE_OPTIONS "/W0")
-endif()
 toccata_library(platform
     SOURCES src/platform/keys.cpp
     LINK Qt6::Gui)
