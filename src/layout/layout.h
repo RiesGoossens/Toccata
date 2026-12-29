@@ -15,18 +15,24 @@ struct Point {
     double y = 0;
 };
 
+// What something is drawn in: 0 is ink, 1 to 3 are the colours of the second to the fourth voice.
+using Tone = int;
+constexpr Tone warningTone = 4; // a note that the instrument cannot play
+
 // A symbol from the music font; `at` is its origin on the baseline.
 struct Glyph {
     char32_t symbol = 0;
     Point at;
     Id event = 0; // 0 for clefs and the like
     double scale = 1;
+    Tone tone = 0;
 };
 
 struct Line {
     Point from;
     Point to;
     double width = 0.13;
+    Tone tone = 0;
 };
 
 // A beam: a slanted bar with vertical ends.
@@ -34,12 +40,16 @@ struct Beam {
     Point from; // middle of the bar's left end
     Point to;
     double thickness = 0.5;
+    Tone tone = 0;
 };
 
+// A tie or a slur.
 struct Tie {
     Point from;
     Point to;
     bool curvesUp = false;
+    double height = 0; // of the control points; 0 for the usual shape
+    Tone tone = 0;
 };
 
 struct Label {
@@ -49,14 +59,17 @@ struct Label {
     double size = 2;      // font size
 };
 
-// Where a moment of one staff is on the page.
+// Where a note or rest of one voice is on the page.
 struct Slot {
     int staff = 0;
+    int voice = 0;
     Moment at;
     int system = 0;
     double x = 0;     // left edge of the noteheads
     double end = 0;   // where the next slot begins
     double top = 0;   // top staff line
+    double highest = 0; // of its notes, counted from the top line
+    double lowest = 4;
 };
 
 struct System {
@@ -84,8 +97,8 @@ struct Layout {
     double width = 0;
     double height = 0;
 
-    // The slot at or just before a moment. nullptr if the score is empty.
-    const Slot* slotAt(int staff, Moment at) const;
+    // The slot at or just before a moment. nullptr if there is none.
+    const Slot* slotAt(int staff, Moment at, int voice = 0) const;
     // x of any moment, between slots too; for the playback marker.
     double xAt(Moment at) const;
     double xAt(int bar, double time) const; // time in whole notes
@@ -94,11 +107,13 @@ struct Layout {
     // The staff nearest to a point, and what is there. nullopt far away from the music.
     struct Hit {
         int staff = 0;
+        int voice = 0;
         Moment at;            // start of the note or rest
         int fromMiddle = 0;   // lines and spaces above the middle line
         double time = 0;      // time in the bar at this x, in whole notes
     };
-    std::optional<Hit> hitTest(Point p) const;
+    // Of one voice, or else of the voice whose note is nearest.
+    std::optional<Hit> hitTest(Point p, std::optional<int> voice = {}) const;
 };
 
 Layout layoutScore(const Score& score, double width);

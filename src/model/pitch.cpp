@@ -84,4 +84,16 @@ Pitch transposeDiatonic(const Pitch& pitch, int steps, int fifths)
     return Pitch::fromDiatonic(target, std::clamp(keyAlter(fifths, Pitch::stepOf(target)) + againstKey, -2, 2));
 }
 
+Pitch transposeBy(const Pitch& pitch, int steps, int semitones)
+{
+    const int target = pitch.midi() + semitones;
+    int diatonic = pitch.diatonic() + steps;
+    int alter = target - Pitch::fromDiatonic(diatonic).midi();
+    while (std::abs(alter) > 2) {
+        diatonic += alter > 0 ? 1 : -1;
+        alter = target - Pitch::fromDiatonic(diatonic).midi();
+    }
+    return Pitch::fromDiatonic(diatonic, alter);
+}
+
 } // namespace toccata

@@ -13,16 +13,6 @@ using namespace toccata;
 
 namespace {
 // A session with other instruments.
-struct Other : Session {
-    Other(std::initializer_list<const char*> ids, int bars = 8, const BarInfo& info = {})
-    {
-        std::vector<Instrument> instruments;
-        for (const char* id : ids)
-            instruments.push_back(*instrumentById(id));
-        editor.open(makeScore(instruments, bars, info));
-    }
-    std::string part(int staff) const { return describeStaff(editor.score(), staff); }
-};
 int glyphs(const Layout& l, char32_t symbol) { return int(std::ranges::count(l.glyphs, symbol, &Glyph::symbol)); }
 }
 
@@ -45,6 +35,9 @@ TEST_CASE("A new time signature keeps every sound at its time")
     RandomEdits random(5);
     for (int i = 0; i < 600; ++i) {
         random.step();
+        // Tempo changes go to the start of the new bar that they fall in, which is another place.
+        for (int bar = 1; bar < random.score.barCount(); ++bar)
+            random.score.barInfo[size_t(bar)].tempo = 0;
         for (const auto& [beats, unit] : {std::pair(3, 4), std::pair(6, 8), std::pair(7, 8), std::pair(4, 4)}) {
             const Score changed = withTime(random.score, 0, random.score.barCount(), beats, unit);
             REQUIRE(problemsIn(changed) == "");

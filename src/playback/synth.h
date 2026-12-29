@@ -37,6 +37,7 @@ private:
         tsf* sound;
         int channel;
         int key;
+        float loudness;
     };
     using Sound = std::unique_ptr<tsf, void (*)(tsf*)>;
 

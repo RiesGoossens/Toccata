@@ -109,6 +109,10 @@ Window {
                 ink: Theme.music
                 editColor: Theme.edit
                 writeColor: Theme.write
+                voice2Color: Theme.voice2
+                voice3Color: Theme.voice3
+                voice4Color: Theme.voice4
+                warningColor: Theme.outOfRange
                 focus: true
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -180,7 +184,7 @@ Window {
                 Text {
                     id: modeText
                     anchors.centerIn: parent
-                    text: root.app.writing ? qsTr("WRITE") : root.app.selecting ? qsTr("SELECT") : qsTr("EDIT")
+                    text: root.app.writing ? qsTr("WRITE") : root.app.selectedVoice > 0 ? qsTr("SELECT VOICE %1").arg(root.app.selectedVoice) : root.app.selecting ? qsTr("SELECT") : qsTr("EDIT")
                     color: Theme.onBadge
                     font.bold: true
                     font.pixelSize: Theme.px(13)
@@ -266,7 +270,7 @@ Window {
         property int chosen: 0
 
         function refreshChoices() {
-            choices = root.app.askingForStaff ? root.app.staffChoices(field.text) : []
+            choices = root.app.askingForChoice ? root.app.choices(field.text) : []
             chosen = 0
         }
 
@@ -282,7 +286,8 @@ Window {
 
         onVisibleChanged: {
             if (visible) {
-                field.clear()
+                field.text = root.app.startText
+                field.selectAll()
                 refreshChoices()
                 field.forceActiveFocus()
             } else {
@@ -298,6 +303,8 @@ Window {
 
             Text {
                 text: root.app.question
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
                 color: Theme.ink
                 font.pixelSize: Theme.px(14)
                 font.bold: true
@@ -312,7 +319,7 @@ Window {
                 onTextEdited: box.refreshChoices()
                 onAccepted: {
                     if (box.choices.length > 0)
-                        root.app.answerStaff(box.choices[box.chosen].staff)
+                        root.app.answerChoice(box.choices[box.chosen].value)
                     else
                         root.app.answer(text)
                 }
@@ -320,12 +327,20 @@ Window {
                 Keys.onUpPressed: box.chosen = Math.max(0, box.chosen - 1)
                 Keys.onDownPressed: box.chosen = Math.min(box.choices.length - 1, box.chosen + 1)
             }
-            Repeater {
+            ListView {
+                id: choiceList
+                objectName: "choices"
+                visible: box.choices.length > 0
+                Layout.fillWidth: true
+                implicitHeight: Math.min(contentHeight, Theme.px(240))
+                clip: true
                 model: box.choices
-                Rectangle {
+                currentIndex: box.chosen
+                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                delegate: Rectangle {
                     required property var modelData
                     required property int index
-                    Layout.fillWidth: true
+                    width: ListView.view.width
                     implicitHeight: Theme.px(30)
                     radius: 4
                     color: index === box.chosen ? Theme.chosen : "transparent"
@@ -335,6 +350,10 @@ Window {
                         text: (parent.index === box.chosen ? "› " : "   ") + parent.modelData.name
                         color: Theme.ink
                         font.pixelSize: Theme.px(14)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.app.answerChoice(parent.modelData.value)
                     }
                 }
             }

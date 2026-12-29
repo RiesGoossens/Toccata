@@ -5,10 +5,10 @@
 | 1 | First melody: write, repeat, send, transpose, play | Done |
 | 2 | Safe to use: saving, recovery, instruments, signatures, mouse | Done |
 | 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
-| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Waits for your go-ahead |
+| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
 | 6 | **Interface redesign** (new, below) | Not started, not a priority |
-| 7 | **Later list** (was 6): linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+| 7 | **Later list** (was 6): linked parts, pickup bars, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
 

@@ -2,11 +2,12 @@
 
 A music notation program that you can run entirely from the keyboard. Write music as fast as you can think it.
 
-This is an early version. You can write for strings, flute, oboe, bassoon, piano and voices, and copy, repeat,
-send to another instrument, transpose, listen and save. If the app or the computer crashes, it offers your
+This is an early version. You can write for strings, woodwinds, brass, piano and voices, with several
+voices on a staff, triplets, slurs, dynamics, lyrics and chord symbols. You can copy, repeat, send to another
+instrument, transpose, listen and save. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
-![A score for piano and cello in D major](docs/screenshot.png)
+![A song for soprano, clarinet and piano with lyrics, chord symbols and two voices in the right hand](docs/screenshot.png)
 
 ## Try it on Windows
 
@@ -46,6 +47,13 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New, open, save, save as |
 | `Shift+K` / `Shift+T` | Key signature (`D`, `Bb`, `F#m`), time signature (`3/4`) |
+| `Shift+M` | Tempo from this bar on (`120`, `Allegro 120`; empty removes it) |
+| `Alt+1` – `Alt+4` | Voice |
+| `;` then a key | Markings, see below |
+| `Ctrl+L` / `Ctrl+Shift+K` | Lyrics / chord symbols |
+| `Ctrl+I` / `Ctrl+Shift+I` | Add / remove an instrument |
+| `Ctrl+Shift+C` | Concert pitch on or off |
+| `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Delete` | Copy, cut, paste, delete the selection or note |
 | `Ctrl+B` / `Ctrl+Delete` | Insert / remove bars on every staff |
 | `←` / `→` | Previous / next note |
@@ -60,6 +68,8 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `2`–`7` | 32nd, 16th, 8th, quarter, half, whole |
 | `R` / `.` | Rest / dot, twice for a double dot (press the dot before the note) |
 | `T` | The same note again, tied |
+| `Ctrl+3` | Triplets on or off |
+| `S` | Start a slur at the next note, and end it at the last one |
 | `-` `=` `0` | Flat, sharp, natural for the next note; twice for double flat or sharp |
 | `H` / `L`, `J` / `K` | Previous / next note, octave down / up |
 | `Esc` | Back to edit mode |
@@ -67,7 +77,8 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | Edit mode | |
 |---|---|
 | `H` / `L`, `B` / `W`, `J` / `K` | Move by note, bar, staff |
-| `G` | Go to bar |
+| `G` | Go to a bar, an instrument or a rehearsal mark |
+| `Ctrl+3` | Make a triplet, or undo it |
 | `V` | Select: every movement extends the selection until `Esc` |
 | `Y`, `P`, `D` | Copy, paste, delete |
 | `R`, `S`, `T` | Repeat, send to an instrument, transpose |
@@ -77,6 +88,26 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 
 After `Y`, `D`, `R`, `S` or `T`, type a count and then `N` (notes), `M` (bars) or `A` (whole staff). With a
 selection they act at once.
+
+**Markings** go on the selection, or else on the current note. Press the same one again to remove it.
+
+| `;` then | |
+|---|---|
+| `1`–`8`, `9`, `0` | *ppp* to *fff*, *sfz*, no dynamic |
+| `C` / `D` | Crescendo, diminuendo |
+| `S` `T` `A` `M` `F` | Staccato, tenuto, accent, marcato, fermata |
+| `L` | Slur |
+| `R` | Rehearsal mark |
+| `X` | Remove dynamics, slurs and articulations |
+
+**Lyrics:** type the words for many notes at once. `Glo-ri-a` divides a word, and `_` holds a syllable for one more note.
+
+**Chord symbols:** `Am D7 | G . C` puts one on each beat. `.` skips a beat and `|` goes to the next bar.
+
+**Transpose** (`T`) takes an interval such as `-8`, or a key such as `D` or `F#m`.
+
+**Transposing instruments** such as clarinet and horn show the notes that the player reads. Key signatures are typed at
+concert pitch. Notes that an instrument cannot play are coloured, and **Next note out of range** (`Ctrl+K`) finds them.
 
 Number pad, in both modes: `2`–`7` note length, `8` flat, `9` sharp, `1` natural, `0` rest, `.` dot, `Enter` tie.
 The Keypad (`F2`) shows this on the screen. While it is open, `+` and `-` on the number pad turn to a second page

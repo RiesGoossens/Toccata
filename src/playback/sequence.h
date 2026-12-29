@@ -9,7 +9,10 @@ struct PlayedNote {
     double start = 0; // seconds
     double end = 0;
     int staff = 0;
+    int voice = 0;
     int key = 60; // MIDI
+    float loudness = 0.7f; // up to 1
+    bool slurred = false;  // goes on into the next note without a gap
 };
 
 // A score as timed notes. Tied notes sound as one.

@@ -1,9 +1,12 @@
 #include "commands/commands.h"
 
 #include "model/edit.h"
+#include "model/instruments.h"
+#include "model/notation.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 
@@ -91,9 +94,19 @@ ResolvedRange resolveRange(const Editor& e, const Args& args)
             }
             end = *next;
         }
-        return {Range{e.doc.staff, cursor, end}, ""};
+        // Single notes are those of the current voice. Bars and selections have all voices.
+        return {Range{e.doc.staff, cursor, end, 0, e.doc.voice}, ""};
     }
     return {std::nullopt, "Unknown target: " + target};
+}
+
+// The same for commands that copy, which take whole triplets only.
+ResolvedRange resolveCopy(const Editor& e, const Args& args)
+{
+    ResolvedRange out = resolveRange(e, args);
+    if (out.range)
+        out.range = wholeTriplets(e.score(), *out.range);
+    return out;
 }
 
 std::string describeLength(const Score& score, const Range& range)
@@ -103,7 +116,7 @@ std::string describeLength(const Score& score, const Range& range)
     return plural(int((distance(score, range.start, range.end) * Fraction(4)).toDouble() + 0.5), "beat");
 }
 
-// The staff position that a new note's octave is measured from.
+// The written staff position that a new note's octave is measured from.
 int referencePosition(const Editor& e)
 {
     const Score& score = e.score();
@@ -114,11 +127,10 @@ int referencePosition(const Editor& e)
     while (at) {
         const Event* event = eventAt(score, staff, e.doc.voice, *at);
         if (event && !event->isRest())
-            return event->notes.front().pitch().diatonic();
+            return score.written(staff, at->bar, event->notes.front().pitch()).diatonic();
         at = previousMoment(score, staff, e.doc.voice, *at);
     }
-    const Instrument& instrument = score.staves[staff]->instrument;
-    return instrument.soundingPosition(middleLine(instrument.clef));
+    return middleLine(score.staves[staff]->instrument.clef);
 }
 
 // A scale has seven steps, so exactly one octave is nearest: at most three steps away.
@@ -151,7 +163,8 @@ void selectFromAnchor(Editor& e)
     const auto a = ends(anchor.staff, anchor.at);
     const auto b = ends(e.doc.staff, e.doc.cursor);
     const auto [top, bottom] = std::minmax(anchor.staff, e.doc.staff);
-    e.doc.selection = Range{top, std::min(a.first, b.first), std::max(a.second, b.second), bottom - top};
+    const auto voice = e.doc.selection ? e.doc.selection->voice : std::nullopt;
+    e.doc.selection = Range{top, std::min(a.first, b.first), std::max(a.second, b.second), bottom - top, voice};
 }
 
 bool extends(const Editor& e, const Args& args)
@@ -179,12 +192,19 @@ void moveOrExtend(Editor& e, const Args& args, int staff, Moment to, bool wholeB
     selectFromAnchor(e);
 }
 
+void leaveWriteMode(Editor& e)
+{
+    e.mode = Mode::Edit;
+    e.inputAccidental.reset();
+    e.doc.slurNext = false;
+    e.doc.slurFrom.reset();
+}
+
 Result selectMode(Editor& e, const Args&)
 {
     if (e.mode == Mode::Write) {
         e.doc.cursor = e.currentMoment();
-        e.mode = Mode::Edit;
-        e.inputAccidental.reset();
+        leaveWriteMode(e);
     }
     if (e.anchor && e.anchor->keep) {
         moveCursor(e, e.doc.cursor);
@@ -205,11 +225,17 @@ bool playable(const Pitch& p)
 Result writeAtCursor(Editor& e, const std::vector<NewNote>& notes)
 {
     const Moment at = e.doc.cursor;
-    const Fraction length = e.inputDuration.length();
-    e.doc.score = writeEvent(e.score(), e.doc.staff, e.doc.voice, at, length, notes);
+    auto written = writeNote(e.score(), e.doc.staff, e.doc.voice, at, e.inputDuration, e.inputTriplet, notes);
+    if (!written)
+        return Result::fail("A triplet of that length does not fit in this bar.");
+    e.doc.score = std::move(written->score);
     e.doc.lastEntered = at;
-    e.doc.cursor = advance(e.score(), at, length);
+    e.doc.cursor = written->end;
     e.doc.selection.reset();
+    if (e.doc.slurNext && !notes.empty()) {
+        e.doc.slurNext = false;
+        e.doc.slurFrom = at;
+    }
     return {};
 }
 
@@ -220,7 +246,7 @@ Result enterNote(Editor& e, const Args& args)
         return Result::fail("Unknown note name.");
     const int position = nearestOctave(referencePosition(e), *step);
     const int alter = e.inputAccidental.value_or(alterInForce(e.score(), e.doc.staff, e.doc.cursor, position));
-    const Pitch pitch = Pitch::fromDiatonic(position, alter);
+    const Pitch pitch = e.score().sounding(e.doc.staff, e.doc.cursor.bar, Pitch::fromDiatonic(position, alter));
     if (!playable(pitch))
         return Result::fail(outOfReach);
     e.inputAccidental.reset();
@@ -232,12 +258,12 @@ Result addNoteToChord(Editor& e, const Args& args)
     const auto step = stepArg(args);
     if (!step)
         return Result::fail("Unknown note name.");
-    const int top = e.currentEvent()->notes.back().pitch().diatonic();
+    const Moment at = e.currentMoment();
+    const int top = e.score().written(e.doc.staff, at.bar, e.currentEvent()->notes.back().pitch()).diatonic();
     const int up = Pitch::stepOf(*step - top);
     const int position = top + (up == 0 ? 7 : up);
-    const Moment at = e.currentMoment();
     const int alter = e.inputAccidental.value_or(alterInForce(e.score(), e.doc.staff, at, position));
-    const Pitch pitch = Pitch::fromDiatonic(position, alter);
+    const Pitch pitch = e.score().sounding(e.doc.staff, at.bar, Pitch::fromDiatonic(position, alter));
     if (!playable(pitch))
         return Result::fail(outOfReach);
     e.inputAccidental.reset();
@@ -248,14 +274,7 @@ Result addNoteToChord(Editor& e, const Args& args)
 // Rewrites the current note or rest with another length.
 Result changeLength(Editor& e, Duration duration)
 {
-    const Event* event = e.currentEvent();
-    const Moment at = e.currentMoment();
-    std::vector<NewNote> notes;
-    if (event) {
-        for (const Note& note : event->notes)
-            notes.push_back({note.pitch(), false});
-    }
-    e.doc.score = writeEvent(e.score(), e.doc.staff, e.doc.voice, at, duration.length(), notes);
+    e.doc.score = withLength(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(), duration);
     return {};
 }
 
@@ -282,14 +301,23 @@ Result toggleNoteDot(Editor& e, const Args&)
 Result setNoteAccidental(Editor& e, const Args& args)
 {
     int alter = args.number("alter").value_or(0);
-    // Pressing the same key again makes it double.
-    if (std::ranges::all_of(e.currentEvent()->notes, [&](const Note& n) { return n.pitch().alter == alter; }))
-        alter *= 2;
+    const int staff = e.doc.staff;
+    const int bar = e.currentMoment().bar;
     const auto& notes = e.currentEvent()->notes;
-    if (!std::ranges::all_of(notes, [&](const Note& n) { return playable({n.pitch().step, alter, n.pitch().octave}); }))
+    // Pressing the same key again makes it double.
+    if (std::ranges::all_of(notes, [&](const Note& n) { return e.score().written(staff, bar, n.pitch()).alter == alter; }))
+        alter *= 2;
+    bool ok = true;
+    Score changed = mapTiedEvent(e.score(), staff, e.doc.voice, e.currentMoment(), [&](const Pitch& p, int at) {
+        Pitch written = e.score().written(staff, at, p);
+        written.alter = alter;
+        const Pitch sounding = e.score().sounding(staff, at, written);
+        ok = ok && playable(sounding);
+        return sounding;
+    });
+    if (!ok)
         return Result::fail(outOfReach);
-    e.doc.score = mapTiedEvent(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(),
-                               [&](const Pitch& p, const BarInfo&) { return Pitch{p.step, alter, p.octave}; });
+    e.doc.score = std::move(changed);
     return {};
 }
 
@@ -334,7 +362,8 @@ Result movePitches(Editor& e, const std::function<Pitch(const Pitch&, const BarI
         return moved;
     };
     Score changed = e.doc.selection ? mapPitches(e.score(), *e.doc.selection, change)
-                                    : mapTiedEvent(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(), change);
+                                    : mapTiedEvent(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(),
+                                                   [&](const Pitch& p, int bar) { return change(p, e.score().barInfo[bar]); });
     if (!ok)
         return Result::fail(outOfReach);
     e.doc.score = std::move(changed);
@@ -354,14 +383,18 @@ Result moveNote(Editor& e, const Args& args)
 
 Result makeRest(Editor& e, const Args&)
 {
-    const Duration duration = e.currentEvent()->duration;
-    e.doc.score = writeEvent(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(), duration.length(), {});
+    // Written again and not cleared, because clearing would join it with the rests next to it.
+    const Event& event = *e.currentEvent();
+    const Moment at = e.currentMoment();
+    e.doc.score = event.triplet
+        ? clearRange(e.score(), {e.doc.staff, at, advance(e.score(), at, event.length()), 0, e.doc.voice})
+        : writeEvent(e.score(), e.doc.staff, e.doc.voice, at, event.length(), {});
     return {};
 }
 
 Result repeatMusic(Editor& e, const Args& args)
 {
-    const auto [range, error] = resolveRange(e, args);
+    const auto [range, error] = resolveCopy(e, args);
     if (!range)
         return Result::fail(error);
     e.doc.score = copyRange(e.score(), *range, range->staff, range->end);
@@ -396,7 +429,7 @@ int octavesToFit(const Score& score, const Range& range, const Instrument& instr
 
 Result sendMusic(Editor& e, const Args& args)
 {
-    const auto [range, error] = resolveRange(e, args);
+    const auto [range, error] = resolveCopy(e, args);
     if (!range)
         return Result::fail(error);
     // `toStaff` is a choice from the list; `to` is a name, which picks the best match.
@@ -412,7 +445,7 @@ Result sendMusic(Editor& e, const Args& args)
     std::string moved;
     for (int staff = to; staff < to + staves; ++staff) {
         const Instrument& instrument = e.score().staves[staff]->instrument;
-        const Range copy{staff, range->start, range->end};
+        const Range copy{staff, range->start, range->end, 0, range->voice};
         const int octaves = octavesToFit(changed, copy, instrument);
         if (octaves == 0)
             continue;
@@ -425,7 +458,7 @@ Result sendMusic(Editor& e, const Args& args)
     e.doc.staff = to;
     e.doc.cursor = range->start;
     e.doc.lastEntered.reset();
-    e.doc.selection = Range{to, range->start, range->end, staves - 1};
+    e.doc.selection = Range{to, range->start, range->end, staves - 1, range->voice};
     e.anchor.reset();
     std::string message = "Sent " + describeLength(e.score(), *range) + " to " + e.score().staffName(to) + moved + ".";
     if (staves <= range->moreStaves)
@@ -439,8 +472,21 @@ Result transposeMusic(Editor& e, const Args& args)
     if (!range)
         return Result::fail(error);
     const auto interval = args.number("interval");
+    if (const auto fifths = interval ? std::nullopt : keyFromText(args.text("interval"))) {
+        KeyChange changed = transposeToKey(e.score(), *range, *fifths);
+        bool ok = true;
+        mapPitches(changed.score, *range, [&](const Pitch& p, const BarInfo&) {
+            ok = ok && playable(p);
+            return p;
+        });
+        if (!ok)
+            return Result::fail("Some notes would go too high or too low.");
+        e.doc.score = std::move(changed.score);
+        return {true, "Transposed " + describeLength(e.score(), *range)
+                          + (changed.keyChanged ? " to the new key." : ". The key signature stays, because other staves use it too.")};
+    }
     if (!interval || std::abs(*interval) < 2 || std::abs(*interval) > 50)
-        return Result::fail("Type an interval such as 3, or -8 for an octave down.");
+        return Result::fail("Type an interval such as 3, or -8 for an octave down, or a key such as D or F#m.");
     const int steps = *interval > 0 ? *interval - 1 : *interval + 1;
     bool ok = true;
     Score changed = mapPitches(e.score(), *range, [&](const Pitch& p, const BarInfo& bar) {
@@ -484,13 +530,17 @@ Result moveByStaff(Editor& e, const Args& args)
     if (staff < 0 || staff >= e.score().staffCount())
         return Result::fail("There are no more staves in that direction.");
     const Moment at = e.doc.cursor;
+    // Other staves mostly have one voice only.
+    if (e.mode == Mode::Edit && !extends(e, args))
+        e.doc.voice = 0;
     Fraction start;
     eventAt(e.score(), staff, e.doc.voice, at, &start);
     moveOrExtend(e, args, staff, {at.bar, start}, e.anchor && e.anchor->wholeBars);
     return {};
 }
 
-// A place in the score, as `staff`, `bar` (from 0) and `offset` in whole notes ("3/8").
+// A place in the score, as `staff`, `bar` (from 0), `offset` in whole notes ("3/8") and perhaps `voice`
+// (from 0). Places between 64ths exist only where something in a triplet starts.
 std::optional<Moment> placeArg(const Editor& e, const Args& args)
 {
     const int staff = args.number("staff").value_or(-1);
@@ -502,8 +552,13 @@ std::optional<Moment> placeArg(const Editor& e, const Args& args)
         return std::nullopt;
     const auto num = Args{{"n", offset.substr(0, slash)}}.number("n");
     const auto den = Args{{"n", offset.substr(slash + 1)}}.number("n");
-    if (!num || !den || *num < 0 || *den < 1 || !Fraction(*num, *den).isMultipleOf({1, 64})
-        || Fraction(*num, *den) >= e.score().barInfo[bar].length())
+    const int voice = args.number("voice").value_or(e.doc.voice);
+    if (!num || !den || *num < 0 || *den < 1 || Fraction(*num, *den) >= e.score().barInfo[bar].length() || voice < 0
+        || voice >= maxVoices)
+        return std::nullopt;
+    Fraction start;
+    if (!Fraction(*num, *den).isMultipleOf({1, 64})
+        && !(eventAt(e.score(), staff, voice, {bar, {*num, *den}}, &start) && start == Fraction(*num, *den)))
         return std::nullopt;
     return Moment{bar, {*num, *den}};
 }
@@ -515,9 +570,11 @@ Result placeCursor(Editor& e, const Args& args)
         return Result::fail("That place is not in the score.");
     Fraction start;
     const int staff = *args.number("staff");
-    eventAt(e.score(), staff, e.doc.voice, *at, &start);
-    if (!args.has("extend"))
+    if (!args.has("extend")) {
         e.anchor.reset();
+        e.doc.voice = args.number("voice").value_or(e.doc.voice);
+    }
+    eventAt(e.score(), staff, e.doc.voice, *at, &start);
     moveOrExtend(e, args, staff, {at->bar, start});
     return {};
 }
@@ -530,9 +587,8 @@ Result placeNote(Editor& e, const Args& args)
     if (!at || !written)
         return Result::fail("That place is not in the score.");
     const int staff = *args.number("staff");
-    const int position = e.score().staves[staff]->instrument.soundingPosition(*written);
-    const Pitch pitch = Pitch::fromDiatonic(position, e.inputAccidental.value_or(
-        alterInForce(e.score(), staff, *at, position)));
+    const Pitch pitch = e.score().sounding(staff, at->bar, Pitch::fromDiatonic(*written, e.inputAccidental.value_or(
+        alterInForce(e.score(), staff, *at, *written))));
     if (!playable(pitch))
         return Result::fail(outOfReach);
     e.inputAccidental.reset();
@@ -544,7 +600,7 @@ Result placeNote(Editor& e, const Args& args)
         // On top of a note of the same length, it joins the chord.
         e.doc.score = addToChord(e.score(), staff, e.doc.voice, *at, pitch);
         e.doc.lastEntered = *at;
-        e.doc.cursor = advance(e.score(), *at, event->duration.length());
+        e.doc.cursor = advance(e.score(), *at, eventAt(e.score(), staff, e.doc.voice, *at)->length());
         e.doc.selection.reset();
         return {};
     }
@@ -605,7 +661,7 @@ void goToStartOfSelection(Editor& e)
 
 Result copyMusic(Editor& e, const Args& args)
 {
-    const auto [range, error] = resolveRange(e, args);
+    const auto [range, error] = resolveCopy(e, args);
     if (!range)
         return Result::fail(error);
     e.clipboard = Clipping{e.score(), *range};
@@ -625,8 +681,12 @@ Result deleteMusic(Editor& e, const Args& args)
 
 Result cutMusic(Editor& e, const Args& args)
 {
+    const auto [range, error] = resolveCopy(e, args);
     const Result copied = copyMusic(e, args);
-    return copied.ok ? deleteMusic(e, args) : copied;
+    if (!copied.ok)
+        return copied;
+    e.doc.score = clearRange(e.score(), *range);
+    return {true, "Cut " + describeLength(e.score(), *range) + "."};
 }
 
 Result pasteMusic(Editor& e, const Args&)
@@ -634,14 +694,18 @@ Result pasteMusic(Editor& e, const Args&)
     if (!e.clipboard)
         return Result::fail("Nothing has been copied yet.");
     const Clipping& clip = *e.clipboard;
-    const Moment to = e.doc.selection ? e.doc.selection->start
-        : e.mode == Mode::Write       ? e.doc.cursor
-                                      : e.currentMoment();
+    // Music of one voice goes to the current voice.
+    const std::optional<int> voice = clip.range.voice ? std::optional(e.doc.voice) : std::nullopt;
     const int staff = e.doc.selection ? e.doc.selection->staff : e.doc.staff;
-    const Fraction length = distance(clip.score, clip.range.start, clip.range.end);
-    e.doc.score = pasteRange(e.score(), clip.score, clip.range, staff, to);
     const int staves = std::min(clip.range.moreStaves + 1, e.score().staffCount() - staff);
-    const Range pasted{staff, to, advance(e.score(), to, length), staves - 1};
+    Moment to = e.doc.selection ? e.doc.selection->start
+        : e.mode == Mode::Write ? e.doc.cursor
+                                : e.currentMoment();
+    if (to.bar < e.score().barCount())
+        to = pastePlace(e.score(), staff, staves - 1, voice, to);
+    const Fraction length = distance(clip.score, clip.range.start, clip.range.end);
+    e.doc.score = pasteRange(e.score(), clip.score, clip.range, staff, to, voice);
+    const Range pasted{staff, to, advance(e.score(), to, length), staves - 1, voice};
     moveCursor(e, e.mode == Mode::Write ? pasted.end : to);
     e.doc.staff = staff;
     if (e.mode == Mode::Edit)
@@ -684,12 +748,45 @@ Result removeWholeBars(Editor& e, const Args& args)
     return {true, "Removed " + plural(end - first, "bar") + " from every staff."};
 }
 
+// The staves whose name fits a text, those that start with it first.
+std::vector<int> stavesNamed(const Score& score, const std::string& text)
+{
+    const std::string wanted = lower(text);
+    std::vector<int> startsWith;
+    std::vector<int> contains;
+    for (int i = 0; i < score.staffCount(); ++i) {
+        const size_t at = lower(score.staffName(i)).find(wanted);
+        if (at != std::string::npos)
+            (at == 0 ? startsWith : contains).push_back(i);
+    }
+    startsWith.insert(startsWith.end(), contains.begin(), contains.end());
+    return startsWith;
+}
+
 Result goTo(Editor& e, const Args& args)
 {
-    const auto bar = args.number("bar");
-    if (!bar || *bar < 1 || *bar > e.score().barCount())
-        return Result::fail("Type a bar number from 1 to " + std::to_string(e.score().barCount()) + ".");
-    moveCursor(e, {*bar - 1, 0});
+    const Score& score = e.score();
+    if (const auto bar = args.number("bar")) {
+        if (*bar < 1 || *bar > score.barCount())
+            return Result::fail("Type a bar number from 1 to " + std::to_string(score.barCount()) + ".");
+        moveCursor(e, {*bar - 1, 0});
+        return {};
+    }
+    const std::string text = lower(args.text("bar"));
+    for (int bar = 0; bar < score.barCount(); ++bar) {
+        if (!text.empty() && lower(score.rehearsalMark(bar)) == text) {
+            moveCursor(e, {bar, 0});
+            return {};
+        }
+    }
+    const std::vector<int> staves = text.empty() ? std::vector<int>{} : stavesNamed(score, text);
+    if (staves.empty())
+        return Result::fail("Type a bar number, a rehearsal mark or the name of an instrument.");
+    e.doc.staff = staves.front();
+    e.doc.voice = 0;
+    Fraction start;
+    eventAt(score, e.doc.staff, 0, e.doc.cursor, &start);
+    moveCursor(e, {std::min(e.doc.cursor.bar, score.barCount() - 1), start});
     return {};
 }
 
@@ -706,13 +803,383 @@ Result enterEditMode(Editor& e, const Args&)
         const int last = e.score().barCount() - 1;
         const Moment at = e.currentMoment();
         moveCursor(e, at.bar > last ? Moment{last, 0} : at);
-        e.mode = Mode::Edit;
-        e.inputAccidental.reset();
+        leaveWriteMode(e);
     } else {
         e.doc.selection.reset();
         e.anchor.reset();
     }
     return {};
+}
+
+Result setVoice(Editor& e, const Args& args)
+{
+    const int voice = args.number("voice").value_or(0) - 1;
+    if (voice < 0 || voice >= maxVoices)
+        return Result::fail("There are four voices.");
+    e.doc.voice = voice;
+    e.doc.slurNext = false;
+    e.doc.slurFrom.reset();
+    Moment at = e.currentMoment();
+    Fraction start;
+    const Event* event = eventAt(e.score(), e.doc.staff, voice, at, &start);
+    // While writing, a new voice can start anywhere in the bar, except between the notes of a triplet.
+    if (e.mode == Mode::Edit || (event && event->triplet))
+        at.offset = start;
+    else if (at.bar < e.score().barCount())
+        at = pastePlace(e.score(), e.doc.staff, 0, voice, at);
+    e.doc.cursor = at;
+    e.doc.lastEntered.reset();
+    return {true, "Voice " + std::to_string(voice + 1) + "."};
+}
+
+Result selectAll(Editor& e, const Args&)
+{
+    if (e.mode == Mode::Write)
+        leaveWriteMode(e);
+    e.doc.staff = 0;
+    moveCursor(e, {0, 0});
+    e.anchor = Anchor{0, {0, 0}, false, true};
+    e.doc.selection = Range{0, {0, 0}, {e.score().barCount(), 0}, e.score().staffCount() - 1};
+    return {};
+}
+
+Result selectVoice(Editor& e, const Args&)
+{
+    std::optional<int>& voice = e.doc.selection->voice;
+    voice = voice ? std::nullopt : std::optional(e.doc.voice);
+    return {true, voice ? "Only voice " + std::to_string(*voice + 1) + " is selected." : "All voices are selected."};
+}
+
+Result toggleInputTriplet(Editor& e, const Args&)
+{
+    e.inputTriplet = !e.inputTriplet;
+    return {};
+}
+
+Result toggleNoteTriplet(Editor& e, const Args&)
+{
+    auto changed = toggleTriplet(e.score(), e.doc.staff, e.doc.voice, e.currentMoment());
+    if (!changed)
+        return Result::fail("A triplet needs a note without dots.");
+    const auto place = tripletAt(e.score(), e.doc.staff, e.doc.voice, e.currentMoment());
+    e.doc.score = std::move(*changed);
+    if (place)
+        moveCursor(e, {e.currentMoment().bar, place->first});
+    return {};
+}
+
+// While writing: starts a slur at the next note, or ends it at the last one.
+Result writeSlur(Editor& e, const Args&)
+{
+    Document& doc = e.doc;
+    if (doc.slurNext || (doc.slurFrom && !(doc.lastEntered && *doc.lastEntered > *doc.slurFrom))) {
+        doc.slurNext = false;
+        doc.slurFrom.reset();
+        return {true, "No slur."};
+    }
+    if (!doc.slurFrom) {
+        doc.slurNext = true;
+        return {true, "The slur starts at the next note."};
+    }
+    const Event* last = e.currentEvent();
+    if (!last || last->isRest())
+        return Result::fail("A slur cannot end on a rest.");
+    const Moment from = *doc.slurFrom;
+    const Moment to = *doc.lastEntered;
+    doc.slurFrom.reset();
+    doc.score = mapNotes(e.score(), {doc.staff, from, advance(e.score(), to, last->length()), 0, doc.voice},
+                         [&](Event& event, int, Moment at) {
+                             event.slurStart = at == from;
+                             event.slurEnd = at == to || (at == from && event.slurEnd);
+                         });
+    return {true, "The slur ends here."};
+}
+
+// The notes that a marking goes to: the selection, or else the current one.
+Range markedRange(const Editor& e)
+{
+    if (e.doc.selection)
+        return *e.doc.selection;
+    const Moment at = e.currentMoment();
+    const Event* event = e.currentEvent();
+    const Fraction length = event ? event->length() : e.score().barInfo[at.bar].length() - at.offset;
+    return {e.doc.staff, at, advance(e.score(), at, length), 0, e.doc.voice};
+}
+
+std::string noNoteInRange(const Editor& e)
+{
+    if (!e.doc.selection)
+        return noNote(e);
+    bool any = false;
+    mapNotes(e.score(), *e.doc.selection, [&](Event&, int, Moment) { any = true; });
+    return any ? "" : "There are no notes in the selection.";
+}
+
+std::string noPlace(const Editor& e)
+{
+    return e.doc.selection || e.currentMoment().bar < e.score().barCount() ? "" : "The cursor is at the end of the score.";
+}
+
+Result markArticulation(Editor& e, const Args& args)
+{
+    static const std::map<std::string, Articulation> known = {
+        {"staccato", Staccato}, {"tenuto", Tenuto}, {"accent", Accent}, {"marcato", Marcato}, {"fermata", Fermata}};
+    const auto found = known.find(args.text("kind"));
+    if (found == known.end())
+        return Result::fail("Unknown articulation.");
+    const Range range = markedRange(e);
+    bool all = true;
+    mapNotes(e.score(), range, [&](Event& event, int, Moment) { all = all && (event.articulations & found->second); });
+    e.doc.score = mapNotes(e.score(), range, [&](Event& event, int, Moment) {
+        if (all)
+            event.articulations &= ~unsigned(found->second);
+        else
+            event.articulations |= found->second;
+    });
+    return {true, (all ? "Removed the " : "Added ") + found->first + "."};
+}
+
+// Over the selected notes of each voice, or from the current note to the next one.
+Result markSlur(Editor& e, const Args&)
+{
+    Range range = markedRange(e);
+    if (!e.doc.selection && e.currentEvent()->slurStart) {
+        // Its other end goes too, because nothing leads to it any more.
+        e.doc.score = withoutBrokenTies(
+            mapNotes(e.score(), range, [](Event& event, int, Moment) { event.slurStart = false; }));
+        return {true, "Removed the slur."};
+    }
+    if (!e.doc.selection) {
+        std::optional<Moment> next = nextMoment(e.score(), range.staff, *range.voice, range.start);
+        while (next) {
+            const Event* event = eventAt(e.score(), range.staff, *range.voice, *next);
+            if (event && !event->isRest())
+                break;
+            next = nextMoment(e.score(), range.staff, *range.voice, *next);
+        }
+        if (!next)
+            return Result::fail("There is no next note to slur to.");
+        range.end = advance(e.score(), *next, eventAt(e.score(), range.staff, *range.voice, *next)->length());
+    }
+    Score out = e.score();
+    bool any = false;
+    bool remove = true;
+    for (bool finding : {true, false}) {
+        for (int staff = range.staff; staff <= range.lastStaff(); ++staff) {
+            for (int voice = 0; voice < maxVoices; ++voice) {
+                if (range.voice && *range.voice != voice)
+                    continue;
+                const Range part{staff, range.start, range.end, 0, voice};
+                std::vector<std::pair<Moment, Event>> notes;
+                mapNotes(out, part, [&](Event& event, int, Moment at) { notes.push_back({at, event}); });
+                if (notes.size() < 2)
+                    continue;
+                any = true;
+                if (finding) {
+                    remove = remove && notes.front().second.slurStart && notes.back().second.slurEnd;
+                    continue;
+                }
+                out = mapNotes(out, part, [&](Event& event, int, Moment at) {
+                    const bool first = at == notes.front().first;
+                    const bool last = at == notes.back().first;
+                    event.slurStart = last ? event.slurStart : first && !remove;
+                    event.slurEnd = first ? event.slurEnd : last && !remove;
+                });
+            }
+        }
+    }
+    if (!any)
+        return Result::fail("A slur needs at least two notes.");
+    e.doc.score = withoutBrokenTies(out);
+    return {true, remove ? "Removed the slur." : "Added a slur."};
+}
+
+Result markDynamic(Editor& e, const Args& args)
+{
+    const std::string text = args.text("text");
+    if (!text.empty() && text != "sfz" && std::ranges::find(dynamicLevels(), text) == dynamicLevels().end())
+        return Result::fail("Unknown dynamic.");
+    const Range range = markedRange(e);
+    e.doc.score = withDynamic(e.score(), range.staff, range.start, text);
+    return {};
+}
+
+Result markHairpin(Editor& e, const Args& args)
+{
+    const Range range = markedRange(e);
+    const Moment end = e.doc.selection ? std::min(range.end, Moment{e.score().barCount(), 0}) : Moment{range.start.bar + 1, 0};
+    e.doc.score = withHairpin(e.score(), range.staff, range.start, end,
+                              args.text("kind") == "crescendo" ? Mark::Crescendo : Mark::Diminuendo);
+    return {true, e.doc.selection ? "" : "It goes on to the end of the bar. Select notes first for another length."};
+}
+
+Result clearMarks(Editor& e, const Args&)
+{
+    const Range range = markedRange(e);
+    Score out = mapNotes(e.score(), range, [](Event& event, int, Moment) {
+        event.articulations = 0;
+        event.slurStart = false;
+        event.slurEnd = false;
+    });
+    const int lastBar = std::min(range.end.bar, e.score().barCount() - 1);
+    for (int staff = range.staff; staff <= range.lastStaff(); ++staff) {
+        for (int bar = range.start.bar; bar <= lastBar; ++bar) {
+            out = mapMarks(out, staff, bar, [&](std::vector<Mark>& marks) {
+                std::erase_if(marks, [&](const Mark& m) {
+                    return m.kind != Mark::Chord && Moment{bar, m.at} >= range.start && Moment{bar, m.at} < range.end;
+                });
+            });
+        }
+    }
+    e.doc.score = std::move(out);
+    return {true, "Removed the dynamics, slurs and articulations."};
+}
+
+Result setLyrics(Editor& e, const Args& args)
+{
+    const Moment at = markedRange(e).start;
+    const std::vector<std::string> syllables = syllablesOf(args.text("text"));
+    const int staff = e.doc.selection ? e.doc.selection->staff : e.doc.staff;
+    LyricsWritten out = withLyrics(e.score(), staff, e.doc.voice, at, syllables);
+    if (!syllables.empty() && out.left == int(syllables.size()))
+        return Result::fail("There are no notes from here on to put the lyrics under.");
+    e.doc.score = std::move(out.score);
+    return {true, out.left ? plural(out.left, "syllable") + " had no note." : ""};
+}
+
+Result setChords(Editor& e, const Args& args)
+{
+    const Range range = markedRange(e);
+    auto out = withChords(e.score(), range.staff, range.start, args.text("text"));
+    if (!out)
+        return Result::fail("A chord symbol starts with a note name, such as Am7, Bb or D/F#.");
+    e.doc.score = std::move(*out);
+    return {};
+}
+
+Result setTempo(Editor& e, const Args& args)
+{
+    const int bar = markedRange(e).start.bar;
+    std::string text = args.text("tempo");
+    while (!text.empty() && text.back() == ' ')
+        text.pop_back();
+    const size_t space = text.find_last_of(' ');
+    const auto number = Args{{"n", space == std::string::npos ? text : text.substr(space + 1)}}.number("n");
+    if (number)
+        text = space == std::string::npos ? "" : text.substr(0, space);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '='))
+        text.pop_back();
+    if (number && (*number < 20 || *number > 400))
+        return Result::fail("Type a tempo from 20 to 400.");
+    BarInfo& info = e.doc.score.barInfo[bar];
+    if (!number && text.empty()) {
+        if (bar == 0)
+            return Result::fail("Type a tempo, such as 120 or Allegro 120.");
+        info.tempo = 0;
+        info.tempoText.clear();
+        return {true, "Removed the tempo of bar " + std::to_string(bar + 1) + "."};
+    }
+    info.tempo = number ? *number : e.score().tempoAt(bar);
+    info.tempoText = text;
+    return {true, "The tempo starts at bar " + std::to_string(bar + 1) + "."};
+}
+
+Result toggleRehearsalMark(Editor& e, const Args&)
+{
+    const int bar = markedRange(e).start.bar;
+    bool& mark = e.doc.score.barInfo[bar].rehearsal;
+    mark = !mark;
+    return {true, mark ? "Rehearsal mark " + e.score().rehearsalMark(bar) + "." : "Removed the rehearsal mark."};
+}
+
+// After staves came or went, the cursor goes to one that exists.
+void goToStaff(Editor& e, int staff)
+{
+    const int bar = std::min(e.currentMoment().bar, e.score().barCount() - 1);
+    e.doc.staff = std::clamp(staff, 0, e.score().staffCount() - 1);
+    e.doc.voice = 0;
+    Fraction start;
+    eventAt(e.score(), e.doc.staff, 0, {bar, e.currentMoment().offset}, &start);
+    e.doc.slurNext = false;
+    e.doc.slurFrom.reset();
+    moveCursor(e, {bar, start});
+}
+
+Result addInstrument(Editor& e, const Args& args)
+{
+    const Instrument* chosen = instrumentById(args.text("id"));
+    const std::vector<Instrument> found = findInstruments(args.text("name"));
+    if (!chosen && (found.empty() || args.text("name").empty()))
+        return Result::fail("No instrument matches \"" + args.text("name") + "\".");
+    const Instrument instrument = chosen ? *chosen : found.front();
+    const int below = stavesOfPart(e.score(), e.doc.staff).second;
+    e.doc.score = withInstrument(e.score(), e.doc.staff, instrument);
+    goToStaff(e, below + 1);
+    return {true, "Added " + e.score().staves[e.doc.staff]->instrument.name + "."};
+}
+
+Result removeInstrument(Editor& e, const Args&)
+{
+    const std::string name = e.score().staves[e.doc.staff]->instrument.name;
+    const int first = stavesOfPart(e.score(), e.doc.staff).first;
+    e.doc.score = withoutInstrument(e.score(), e.doc.staff);
+    goToStaff(e, first);
+    return {true, "Removed " + name + " with its music. Undo brings it back."};
+}
+
+std::string onlyInstrument(const Editor& e)
+{
+    const auto [first, last] = stavesOfPart(e.score(), e.doc.staff);
+    return last - first + 1 == e.score().staffCount() ? "It is the only instrument." : "";
+}
+
+Result moveInstrument(Editor& e, const Args& args)
+{
+    const Id staff = e.score().staves[e.doc.staff]->id;
+    Score moved = withInstrumentMoved(e.score(), e.doc.staff, args.number("by").value_or(1));
+    const auto at = std::ranges::find_if(moved.staves, [&](const StaffPtr& s) { return s->id == staff; });
+    const int to = int(at - moved.staves.begin());
+    if (to == e.doc.staff)
+        return Result::fail("There are no more instruments in that direction.");
+    e.doc.score = std::move(moved);
+    e.doc.staff = to;
+    e.doc.selection.reset();
+    e.anchor.reset();
+    return {true, "Moved " + e.score().staves[to]->instrument.name + "."};
+}
+
+Result toggleConcertPitch(Editor& e, const Args&)
+{
+    e.doc.score.concertPitch = !e.score().concertPitch;
+    return {true, e.score().concertPitch ? "Concert pitch: every instrument is shown as it sounds."
+                                         : "Transposing instruments are shown as they are written."};
+}
+
+Result nextOutOfRange(Editor& e, const Args&)
+{
+    const Score& score = e.score();
+    const Moment here = e.currentMoment();
+    // Through this staff from here, through the others, and back to the start of this one.
+    for (int i = 0; i <= score.staffCount(); ++i) {
+        const int staff = (e.doc.staff + i) % score.staffCount();
+        const Instrument& instrument = score.staves[staff]->instrument;
+        std::optional<std::pair<Moment, int>> found;
+        mapNotes(score, {staff, {0, 0}, {score.barCount(), 0}}, [&](Event& event, int voice, Moment at) {
+            const bool wanted = i > 0 || std::pair(at, voice) > std::pair(here, e.doc.voice);
+            const bool outside = std::ranges::any_of(event.notes, [&](const Note& n) { return !instrument.canPlay(n.pitch()); });
+            if (wanted && outside && (!found || std::pair(at, voice) < *found))
+                found = std::pair(at, voice);
+        });
+        if (found) {
+            if (e.mode == Mode::Write)
+                leaveWriteMode(e);
+            e.doc.staff = staff;
+            e.doc.voice = found->second;
+            moveCursor(e, found->first);
+            return {};
+        }
+    }
+    return {true, "Every note is within the range of its instrument."};
 }
 
 Result setInputDuration(Editor& e, const Args& args)
@@ -874,10 +1341,16 @@ CommandRegistry::CommandRegistry()
         {"cursor.staff", "Move by staff", K::Navigate, moveByStaff},
         {"cursor.place", "Move to a place", K::Navigate, placeCursor},
         {"select.start", "Select", K::Navigate, selectMode},
-        {"cursor.goto", "Go to bar", K::Navigate, goTo, false, P::GoTo, "bar"},
+        {"voice.set", "Voice", K::Navigate, setVoice},
+        {"select.all", "Select everything", K::Navigate, selectAll},
+        {"select.voice", "Select one voice or all", K::Navigate, selectVoice, false, P::None, "",
+         [](const Editor& e) { return std::string(e.doc.selection ? "" : "Nothing is selected."); }},
+        {"range.next", "Next note out of range", K::Navigate, nextOutOfRange},
+        {"cursor.goto", "Go to", K::Navigate, goTo, false, P::GoTo, "bar"},
 
         {"input.duration", "Set the length of the next notes", K::Navigate, setInputDuration},
         {"input.dot", "Dot the next notes", K::Navigate, toggleInputDot},
+        {"input.triplet", "Triplets", K::Navigate, toggleInputTriplet, false, P::None, "", notWriteMode},
         {"input.accidental", "Accidental for the next note", K::Navigate, setInputAccidental},
 
         {"note.enter", "Enter note", K::Edit, enterNote, false, P::None, "", notWriteMode},
@@ -891,6 +1364,8 @@ CommandRegistry::CommandRegistry()
         {"note.duration", "Change note length", K::Edit, setNoteDuration, false, P::None, "", noEvent},
         {"note.dot", "Add or remove dot", K::Edit, toggleNoteDot, false, P::None, "", noEvent},
         {"note.accidental", "Change accidental", K::Edit, setNoteAccidental, false, P::None, "", noNote},
+        {"note.triplet", "Make or undo a triplet", K::Edit, toggleNoteTriplet, false, P::None, "", noEvent},
+        {"note.slur", "Start or end a slur", K::Edit, writeSlur, false, P::None, "", notWriteMode},
         {"note.makeRest", "Turn note into rest", K::Edit, makeRest, false, P::None, "", noNote},
 
         {"music.copy", "Copy", K::Navigate, copyMusic, true},
@@ -902,6 +1377,20 @@ CommandRegistry::CommandRegistry()
         {"bars.remove", "Remove bars", K::Edit, removeWholeBars, true},
         {"key.set", "Key signature", K::Edit, setKey, false, P::Key, "key"},
         {"time.set", "Time signature", K::Edit, setTime, false, P::Time, "time"},
+
+        {"mark.articulation", "Articulation", K::Edit, markArticulation, false, P::None, "", noNoteInRange},
+        {"mark.slur", "Slur", K::Edit, markSlur, false, P::None, "", noNoteInRange},
+        {"mark.dynamic", "Dynamic", K::Edit, markDynamic, false, P::None, "", noPlace},
+        {"mark.hairpin", "Crescendo or diminuendo", K::Edit, markHairpin, false, P::None, "", noPlace},
+        {"mark.clear", "Remove markings", K::Edit, clearMarks, false, P::None, "", noPlace},
+        {"lyrics.set", "Lyrics", K::Edit, setLyrics, false, P::Lyrics, "text", noNoteInRange},
+        {"chords.set", "Chord symbols", K::Edit, setChords, false, P::Chords, "text", noPlace},
+        {"tempo.set", "Tempo", K::Edit, setTempo, false, P::Tempo, "tempo", noPlace},
+        {"rehearsal.toggle", "Rehearsal mark", K::Edit, toggleRehearsalMark, false, P::None, "", noPlace},
+        {"instrument.add", "Add an instrument", K::Edit, addInstrument, false, P::Instrument, "name"},
+        {"instrument.remove", "Remove the instrument", K::Edit, removeInstrument, false, P::None, "", onlyInstrument},
+        {"instrument.move", "Move the instrument", K::Edit, moveInstrument, false, P::None, "", onlyInstrument},
+        {"view.concertPitch", "Concert pitch", K::Edit, toggleConcertPitch},
 
         {"music.repeat", "Repeat music", K::Edit, repeatMusic, true},
         {"music.send", "Send to instrument", K::Edit, sendMusic, true, P::SendTo, "to",
@@ -982,18 +1471,26 @@ Result CommandRegistry::repeatLast(Editor& editor) const
 
 std::vector<int> sendTargets(const Editor& editor, const std::string& filter)
 {
-    const int source = editor.doc.selection ? editor.doc.selection->staff : editor.doc.staff;
-    const std::string wanted = lower(filter);
-    std::vector<int> startsWith;
-    std::vector<int> contains;
-    for (int i = 0; i < editor.score().staffCount(); ++i) {
-        const size_t at = lower(editor.score().staffName(i)).find(wanted);
-        if (i == source || at == std::string::npos)
-            continue;
-        (at == 0 ? startsWith : contains).push_back(i);
+    std::vector<int> out = stavesNamed(editor.score(), filter);
+    std::erase(out, editor.doc.selection ? editor.doc.selection->staff : editor.doc.staff);
+    return out;
+}
+
+std::string promptStart(const Editor& editor, PromptKind kind)
+{
+    const Moment at = editor.currentMoment();
+    const Score& score = editor.score();
+    if (at.bar >= score.barCount())
+        return {};
+    if (kind == PromptKind::Lyrics)
+        return lyricsFrom(score, editor.doc.staff, editor.doc.voice, at);
+    if (kind == PromptKind::Chords)
+        return chordAt(score, editor.doc.staff, at);
+    if (kind == PromptKind::Tempo && score.barInfo[at.bar].tempo > 0) {
+        const BarInfo& info = score.barInfo[at.bar];
+        return (info.tempoText.empty() ? "" : info.tempoText + " ") + std::to_string(std::lround(info.tempo));
     }
-    startsWith.insert(startsWith.end(), contains.begin(), contains.end());
-    return startsWith;
+    return {};
 }
 
 } // namespace toccata

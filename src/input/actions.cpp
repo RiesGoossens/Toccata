@@ -1,5 +1,7 @@
 #include "input/actions.h"
 
+#include "model/notation.h"
+
 #include <algorithm>
 #include <sstream>
 
@@ -43,6 +45,8 @@ std::vector<Action> makeActions()
         add("write", "input.duration", {{"value", v.id}}, v.title, v.hint, v.words + std::string(" length duration"));
     add("write", "note.rest", {}, "Write a rest", "Rest", "enter silence");
     add("write", "input.dot", {}, "Dot the next note", "Dot", "dotted");
+    add("write", "input.triplet", {}, "Triplets on or off for the next notes", "Triplet", "tuplet three");
+    add("write", "note.slur", {}, "Start or end a slur", "Slur", "legato phrase");
     add("write", "note.enterTied", {}, "Same note again, tied", "Tie");
     for (const Value& a : accidentals)
         add("write", "input.accidental", {{"alter", a.id}}, a.title + std::string(" for the next note"), a.hint, a.words);
@@ -63,8 +67,8 @@ std::vector<Action> makeActions()
     add("edit", "music.repeat", {}, "Repeat music", "Repeat", "duplicate");
     add("edit", "edit.again", {}, "Repeat the last action", "Again");
     add("edit", "music.send", {}, "Send to another instrument", "Send", "copy arrange staff");
-    add("edit", "music.transpose", {}, "Transpose", "Transpose", "interval");
-    add("edit", "cursor.goto", {}, "Go to bar", "Go to bar", "measure jump find");
+    add("edit", "music.transpose", {}, "Transpose by an interval or to a key", "Transpose", "octave signature");
+    add("edit", "cursor.goto", {}, "Go to a bar, instrument or rehearsal mark", "Go to", "measure staff jump find");
     add("edit", "cursor.note", {{"by", "-1"}}, "Previous note", "Note", "left back");
     add("edit", "cursor.note", {{"by", "1"}}, "Next note", "Note", "right forward");
     add("edit", "cursor.bar", {{"by", "-1"}}, "Previous bar", "Bar", "measure left back");
@@ -74,6 +78,7 @@ std::vector<Action> makeActions()
     for (const Value& v : values)
         add("edit", "note.duration", {{"value", v.id}}, std::string("Change to ") + (v.title[0] == '8' ? "an " : "a ") + lower(v.title), v.hint, v.words + std::string(" length duration"));
     add("edit", "note.dot", {}, "Dot or undot the note", "Dot", "dotted");
+    add("edit", "note.triplet", {}, "Make a triplet, or undo it", "Triplet", "tuplet three");
     add("edit", "note.tie", {}, "Tie to the next note", "Tie");
     for (const Value& a : accidentals)
         add("edit", "note.accidental", {{"alter", a.id}}, std::string("Make the note ") + char(a.title[0] + 32) + (a.title + 1), "", a.words);
@@ -91,6 +96,40 @@ std::vector<Action> makeActions()
     add("any", "file.new", {}, "New score", "", "file create");
     add("any", "key.set", {}, "Key signature", "Key");
     add("any", "time.set", {}, "Time signature", "Time signature", "meter");
+    // Markings
+    for (size_t i = 0; i < dynamicLevels().size(); ++i) {
+        static const char* const meanings[] = {"very very quiet", "very quiet", "quiet", "moderately quiet",
+                                               "moderately loud", "loud", "very loud", "very very loud"};
+        static const char* const names[] = {"pianississimo", "pianissimo", "piano", "mezzo-piano",
+                                            "mezzo-forte", "forte", "fortissimo", "fortississimo"};
+        add("any", "mark.dynamic", {{"text", dynamicLevels()[i]}}, "Dynamic " + dynamicLevels()[i] + ", " + meanings[i],
+            dynamicLevels()[i], names[i] + std::string(" dynamics markings soft volume"));
+    }
+    add("any", "mark.dynamic", {{"text", "sfz"}}, "Dynamic sfz, sudden accent", "sfz", "sforzando dynamics markings");
+    add("any", "mark.dynamic", {{"text", ""}}, "Remove the dynamic", "No dynamic", "markings");
+    add("any", "mark.hairpin", {{"kind", "crescendo"}}, "Crescendo", "Crescendo", "hairpin louder dynamics markings");
+    add("any", "mark.hairpin", {{"kind", "diminuendo"}}, "Diminuendo", "Diminuendo", "decrescendo hairpin softer quieter dynamics markings");
+    add("any", "mark.articulation", {{"kind", "staccato"}}, "Staccato", "Staccato", "short dot articulation markings");
+    add("any", "mark.articulation", {{"kind", "tenuto"}}, "Tenuto", "Tenuto", "long line articulation markings");
+    add("any", "mark.articulation", {{"kind", "accent"}}, "Accent", "Accent", "articulation markings");
+    add("any", "mark.articulation", {{"kind", "marcato"}}, "Marcato", "Marcato", "strong accent articulation markings");
+    add("any", "mark.articulation", {{"kind", "fermata"}}, "Fermata", "Fermata", "pause hold articulation markings");
+    add("any", "mark.slur", {}, "Slur over the selection, or to the next note", "Slur", "legato phrase markings");
+    add("any", "rehearsal.toggle", {}, "Rehearsal mark on or off", "Rehearsal mark", "letter section markings");
+    add("any", "mark.clear", {}, "Remove dynamics, slurs and articulations", "Remove", "clear delete markings");
+    add("any", "lyrics.set", {}, "Lyrics", "Lyrics", "words text syllables sing");
+    add("any", "chords.set", {}, "Chord symbols", "", "harmony changes Am7");
+    add("any", "tempo.set", {}, "Tempo", "", "speed bpm metronome allegro");
+    for (const char* voice : {"1", "2", "3", "4"})
+        add("any", "voice.set", {{"voice", voice}}, std::string("Voice ") + voice, "", "layer");
+    add("any", "instrument.add", {}, "Add an instrument", "", "staff part new");
+    add("any", "instrument.remove", {}, "Remove this instrument", "", "staff part delete");
+    add("any", "instrument.move", {{"by", "-1"}}, "Move this instrument up", "", "staff part order");
+    add("any", "instrument.move", {{"by", "1"}}, "Move this instrument down", "", "staff part order");
+    add("any", "view.concertPitch", {}, "Concert pitch on or off", "", "transposing instruments written sounding");
+    add("any", "range.next", {}, "Next note out of range", "", "too high low warning check instrument");
+    add("any", "select.all", {}, "Select everything", "", "all whole score");
+    add("any", "select.voice", {}, "Select one voice or all voices", "", "selection filter layer");
     add("any", "music.copy", {{"else", "note"}}, "Copy");
     add("any", "music.cut", {{"else", "note"}}, "Cut");
     add("any", "music.paste", {}, "Paste");

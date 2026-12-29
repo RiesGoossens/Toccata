@@ -92,7 +92,7 @@ TEST_CASE("Changed files are refused or give a sound score, and never crash")
 TEST_CASE("Each kind of damage has its own message")
 {
     const std::string text = writeScore(sample());
-    CHECK(errorFor(replaced(text, "\"version\": 1", "\"version\": 2")).find("newer version") != std::string::npos);
+    CHECK(errorFor(replaced(text, "\"version\": 2", "\"version\": 3")).find("newer version") != std::string::npos);
     CHECK(errorFor("{}").find("not a Toccata file") != std::string::npos);
     CHECK(errorFor("[1,2]").find("not a Toccata file") != std::string::npos);
     CHECK(errorFor(replaced(text, "\"length\":\"4\"", "\"length\":\"2\"")).find("too long") != std::string::npos);

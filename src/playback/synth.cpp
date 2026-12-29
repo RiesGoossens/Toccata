@@ -9,7 +9,6 @@
 namespace toccata {
 namespace {
 constexpr double fadeOut = 1.0;
-constexpr float velocity = 0.75f;
 // Repeated notes need a small gap, or they sound like one.
 constexpr double gap = 0.02;
 
@@ -50,12 +49,16 @@ void Synth::start(Sequence sequence, double fromSeconds)
     }
     for (auto& [program, sound] : m_sounds)
         tsf_reset(sound.get());
-    for (int staff = 0; staff < int(sequence.programs.size()); ++staff)
-        tsf_channel_set_presetnumber(m_sounds.at(sequence.programs[staff]).get(), staff, sequence.programs[staff], 0);
+    // Each voice has its own channel, so that one can hold a note which another repeats.
+    const auto channel = [](int staff, int voice) { return staff * maxVoices + voice; };
+    for (int staff = 0; staff < int(sequence.programs.size()); ++staff) {
+        for (int voice = 0; voice < maxVoices; ++voice)
+            tsf_channel_set_presetnumber(m_sounds.at(sequence.programs[staff]).get(), channel(staff, voice), sequence.programs[staff], 0);
+    }
     for (const PlayedNote& note : sequence.notes) {
         tsf* sound = m_sounds.at(sequence.programs[note.staff]).get();
-        m_changes.push_back({note.start, true, sound, note.staff, note.key});
-        m_changes.push_back({std::max(note.start, note.end - gap), false, sound, note.staff, note.key});
+        m_changes.push_back({note.start, true, sound, channel(note.staff, note.voice), note.key, note.loudness});
+        m_changes.push_back({std::max(note.start, note.slurred ? note.end : note.end - gap), false, sound, channel(note.staff, note.voice), note.key, 0});
     }
     std::ranges::stable_sort(m_changes, [](const Change& a, const Change& b) {
         return a.time != b.time ? a.time < b.time : a.on < b.on;
@@ -74,7 +77,7 @@ void Synth::render(float* samples, int frames)
             const int wait = int((change.time - m_position) * sampleRate);
             if (wait <= 0) {
                 if (change.on)
-                    tsf_channel_note_on(change.sound, change.channel, change.key, velocity);
+                    tsf_channel_note_on(change.sound, change.channel, change.key, change.loudness);
                 else
                     tsf_channel_note_off(change.sound, change.channel, change.key);
                 ++m_next;

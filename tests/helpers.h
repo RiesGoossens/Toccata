@@ -1,5 +1,6 @@
 #pragma once
 #include "input/input.h"
+#include "model/instruments.h"
 
 #include <fstream>
 #include <sstream>
@@ -46,7 +47,20 @@ struct Session {
     std::string violaPart() const { return describeStaff(editor.score(), 1); }
 };
 
-// Every bar must be a whole-bar rest or exactly full, and every ID unique.
+// The same with other instruments.
+struct Other : Session {
+    Other(std::initializer_list<const char*> ids, int bars = 8, const BarInfo& info = {})
+    {
+        std::vector<Instrument> instruments;
+        for (const char* id : ids)
+            instruments.push_back(*instrumentById(id));
+        editor.open(makeScore(instruments, bars, info));
+    }
+    std::string part(int staff) const { return describeStaff(editor.score(), staff); }
+};
+
+// Every bar must be a whole-bar rest or exactly full, and every ID unique. Triplets must stand together
+// and end on a 64th, slurs must have two ends, and marks must be in their bar and in order.
 inline std::string problemsIn(const Score& score)
 {
     std::map<Id, int> ids;
@@ -56,10 +70,30 @@ inline std::string problemsIn(const Score& score)
         if (int(staff->bars.size()) != score.barCount())
             out += "wrong number of bars; ";
         for (int bar = 0; bar < int(staff->bars.size()); ++bar) {
-            for (const Voice& voice : staff->bars[bar]->voices) {
+            const std::string where = staff->instrument.name + " bar " + std::to_string(bar + 1);
+            const auto& voices = staff->bars[bar]->voices;
+            if (voices.empty() || voices.size() > size_t(maxVoices) || (voices.size() > 1 && voices.back().events.empty()))
+                out += where + " has wrong voices; ";
+            for (const Voice& voice : voices) {
+                std::map<Id, Fraction> triplets;
+                Id lastTriplet = 0;
+                for (const Event& event : voice.events) {
+                    if (event.triplet && event.triplet != lastTriplet && triplets.count(event.triplet))
+                        out += where + " has a triplet in pieces; ";
+                    lastTriplet = event.triplet;
+                    if (event.triplet)
+                        triplets[event.triplet] += event.length();
+                    if (event.isRest() && (event.articulations || event.slurStart || event.slurEnd || !event.lyric.empty()))
+                        out += where + " has a marked rest; ";
+                }
+                for (const auto& [id, length] : triplets) {
+                    ++ids[id];
+                    if (!length.isMultipleOf({1, 64}))
+                        out += where + " has a triplet that does not add up; ";
+                }
                 Fraction total;
                 for (const Event& event : voice.events) {
-                    total += event.duration.length();
+                    total += event.length();
                     ++ids[event.id];
                     for (const Note& note : event.notes)
                         ++ids[note.id];
@@ -69,6 +103,32 @@ inline std::string problemsIn(const Score& score)
             }
         }
     }
+    for (const StaffPtr& staff : score.staves) {
+        for (size_t v = 0; v < size_t(maxVoices); ++v) {
+            bool open = false;
+            for (const BarPtr& bar : staff->bars) {
+                if (v >= bar->voices.size())
+                    continue;
+                for (const Event& event : bar->voices[v].events) {
+                    if (event.slurEnd != open && (event.slurEnd || event.slurStart))
+                        out += staff->instrument.name + " has a slur with one end; ";
+                    open = (open && !event.slurEnd) || event.slurStart;
+                }
+            }
+            if (open)
+                out += staff->instrument.name + " has a slur without an end; ";
+        }
+        for (size_t bar = 0; bar < staff->bars.size(); ++bar) {
+            Fraction last;
+            for (const Mark& mark : staff->bars[bar]->marks) {
+                if (mark.at < last || mark.at >= score.barInfo[bar].length() || (mark.isHairpin() != (mark.length > Fraction(0))))
+                    out += staff->instrument.name + " has a mark in the wrong place; ";
+                last = mark.at;
+            }
+        }
+    }
+    if (score.barInfo.empty() || score.barInfo[0].tempo <= 0)
+        out += "no tempo; ";
     for (const auto& [id, count] : ids) {
         if (id == 0 || count > 1)
             out += "ID " + std::to_string(id) + " used " + std::to_string(count) + " times; ";

@@ -69,11 +69,12 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
     painter.setBrush(colors.ink);
 
     for (const Line& l : layout.lines) {
-        painter.setPen(QPen(colors.ink, l.width, Qt::SolidLine, Qt::FlatCap));
+        painter.setPen(QPen(colors.of(l.tone), l.width, Qt::SolidLine, Qt::FlatCap));
         painter.drawLine(QPointF(l.from.x, l.from.y), QPointF(l.to.x, l.to.y));
     }
     painter.setPen(Qt::NoPen);
     for (const Beam& b : layout.beams) {
+        painter.setBrush(colors.of(b.tone));
         const double half = b.thickness / 2;
         const QPointF corners[] = {{b.from.x, b.from.y - half}, {b.to.x, b.to.y - half},
                                    {b.to.x, b.to.y + half}, {b.from.x, b.from.y + half}};
@@ -81,16 +82,19 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
     }
     for (const Tie& t : layout.ties) {
         const double width = t.to.x - t.from.x;
-        const double bend = (t.curvesUp ? -1 : 1) * qBound(0.6, width * 0.15, 1.4);
+        const double bend = (t.curvesUp ? -1 : 1) * (t.height > 0 ? t.height : qBound(0.6, width * 0.15, 1.4));
+        painter.setBrush(colors.of(t.tone));
         const double thickness = (t.curvesUp ? -1 : 1) * 0.25;
-        const auto control = [&](double part, double height) { return QPointF(t.from.x + width * part, t.from.y + height); };
+        const auto control = [&](double part, double height) { return QPointF(t.from.x + width * part, t.from.y + (t.to.y - t.from.y) * part + height); };
         QPainterPath path(QPointF(t.from.x, t.from.y));
         path.cubicTo(control(0.25, bend + thickness), control(0.75, bend + thickness), QPointF(t.to.x, t.to.y));
         path.cubicTo(control(0.75, bend), control(0.25, bend), QPointF(t.from.x, t.from.y));
         painter.drawPath(path);
     }
-    for (const Glyph& g : layout.glyphs)
+    for (const Glyph& g : layout.glyphs) {
+        painter.setBrush(colors.of(g.tone));
         paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y), g.scale);
+    }
 
     painter.setPen(colors.ink);
     for (const Label& l : layout.labels) {

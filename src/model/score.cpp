@@ -58,6 +58,10 @@ Score makeScore(const std::vector<Instrument>& instruments, int bars, const BarI
 {
     Score score;
     score.barInfo.resize(bars, info);
+    if (bars > 0 && info.tempo == 0)
+        score.barInfo[0].tempo = 100;
+    for (int bar = 1; bar < bars; ++bar)
+        score.barInfo[bar].tempo = 0;
     const auto emptyBar = std::make_shared<const Bar>();
     std::map<std::string, int> total;
     std::map<std::string, int> seen;
@@ -157,7 +161,53 @@ std::vector<Fraction> BarInfo::beatStarts() const
 bool Score::isSameVersion(const Score& other) const
 {
     return staves == other.staves && barInfo == other.barInfo && title == other.title && composer == other.composer
-        && quartersPerMinute == other.quartersPerMinute;
+        && concertPitch == other.concertPitch;
+}
+
+Score::Interval Score::transposition(int staff, int bar) const
+{
+    const Instrument& i = staves[staff]->instrument;
+    // Octaves stay, as for a double bass: at sounding pitch it would leave the staff.
+    if (concertPitch && i.writtenSemitones % 12 != 0)
+        return {0, 0};
+    const int fifths = barInfo[std::clamp(bar, 0, barCount() - 1)].fifths + 7 * i.writtenSemitones - 12 * i.writtenSteps;
+    // F sharp rather than G flat, and so on, where the key would have more than seven accidentals.
+    return {i.writtenSteps + (fifths > 7 ? 1 : fifths < -7 ? -1 : 0), i.writtenSemitones};
+}
+
+Pitch Score::written(int staff, int bar, const Pitch& sounding) const
+{
+    const Interval i = transposition(staff, bar);
+    return transposeBy(sounding, i.steps, i.semitones);
+}
+
+Pitch Score::sounding(int staff, int bar, const Pitch& written) const
+{
+    const Interval i = transposition(staff, bar);
+    return transposeBy(written, -i.steps, -i.semitones);
+}
+
+int Score::writtenFifths(int staff, int bar) const
+{
+    const Interval i = transposition(staff, bar);
+    return barInfo[std::clamp(bar, 0, barCount() - 1)].fifths + 7 * i.semitones - 12 * i.steps;
+}
+
+double Score::tempoAt(int bar) const
+{
+    for (int b = std::min(bar, barCount() - 1); b > 0; --b) {
+        if (barInfo[b].tempo > 0)
+            return barInfo[b].tempo;
+    }
+    return barInfo[0].tempo;
+}
+
+std::string Score::rehearsalMark(int bar) const
+{
+    if (!barInfo[bar].rehearsal)
+        return {};
+    const auto before = std::count_if(barInfo.begin(), barInfo.begin() + bar, [](const BarInfo& i) { return i.rehearsal; });
+    return std::string(size_t(before / 26 + 1), char('A' + before % 26));
 }
 
 std::string Score::staffName(int staff) const
@@ -178,7 +228,7 @@ const Event* eventAt(const Score& score, int staff, int voice, Moment at, Fracti
         return nullptr;
     Fraction t;
     for (const Event& event : bar.voices[voice].events) {
-        const Fraction end = t + event.duration.length();
+        const Fraction end = t + event.length();
         if (at.offset < end) {
             if (startsAt)
                 *startsAt = t;
@@ -189,13 +239,31 @@ const Event* eventAt(const Score& score, int staff, int voice, Moment at, Fracti
     return nullptr;
 }
 
+std::optional<std::pair<Fraction, Fraction>> tripletAt(const Score& score, int staff, int voice, Moment at)
+{
+    const Event* event = eventAt(score, staff, voice, at);
+    if (!event || !event->triplet)
+        return std::nullopt;
+    std::optional<Fraction> start;
+    Fraction t;
+    Fraction end;
+    for (const Event& e : score.bar(staff, at.bar).voices[voice].events) {
+        if (e.triplet == event->triplet && !start)
+            start = t;
+        t += e.length();
+        if (e.triplet == event->triplet)
+            end = t;
+    }
+    return std::pair(*start, end);
+}
+
 std::optional<Moment> nextMoment(const Score& score, int staff, int voice, Moment from)
 {
     if (from.bar >= score.barCount())
         return std::nullopt;
     Fraction start;
     if (const Event* event = eventAt(score, staff, voice, from, &start)) {
-        const Fraction end = start + event->duration.length();
+        const Fraction end = start + event->length();
         if (end < score.barInfo[from.bar].length())
             return Moment{from.bar, end};
     }
@@ -221,7 +289,7 @@ std::optional<Moment> previousMoment(const Score& score, int staff, int voice, M
                 break;
             last = t;
             found = true;
-            t += event.duration.length();
+            t += event.length();
         }
     };
     if (from.bar < score.barCount())
@@ -264,10 +332,18 @@ std::string describeStaff(const Score& score, int staff, int voice)
             continue;
         }
         bool first = true;
+        Id triplet = 0;
         for (const Event& event : b.voices[voice].events) {
+            if (triplet && event.triplet != triplet)
+                out += "}";
             if (!first)
                 out += " ";
             first = false;
+            if (event.triplet && event.triplet != triplet)
+                out += "{";
+            triplet = event.triplet;
+            if (event.slurStart)
+                out += "(";
             if (event.isRest())
                 out += "r";
             if (event.notes.size() > 1)
@@ -281,7 +357,11 @@ std::string describeStaff(const Score& score, int staff, int voice)
                 out += "]";
             out += "/" + std::to_string(1 << int(event.duration.value));
             out.append(event.duration.dots, '.');
+            if (event.slurEnd)
+                out += ")";
         }
+        if (triplet)
+            out += "}";
     }
     return out;
 }

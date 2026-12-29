@@ -81,6 +81,8 @@ QString Controller::inputText() const
 {
     static const char* const names[] = {"Whole", "Half", "Quarter", "8th", "16th", "32nd", "64th"};
     QString text = QString::fromLatin1(names[int(m_editor.inputDuration.value)]);
+    if (m_editor.inputTriplet)
+        text += tr(" triplet");
     if (m_editor.inputDuration.dots)
         text = (m_editor.inputDuration.dots > 1 ? tr("Double-dotted ") : tr("Dotted ")) + text.toLower();
     if (m_editor.inputAccidental) {
@@ -89,7 +91,17 @@ QString Controller::inputText() const
             : alter < 0    ? (alter < -1 ? tr(", next double flat") : tr(", next flat"))
                            : (alter > 1 ? tr(", next double sharp") : tr(", next sharp"));
     }
+    if (m_editor.doc.slurNext || m_editor.doc.slurFrom)
+        text += tr(", slur");
+    if (m_editor.doc.voice > 0)
+        text = tr("Voice %1: %2").arg(m_editor.doc.voice + 1).arg(text);
     return text;
+}
+
+int Controller::selectedVoice() const
+{
+    const auto& selection = m_editor.doc.selection;
+    return selection && selection->voice ? *selection->voice + 1 : 0;
 }
 
 QVariantList Controller::hints() const
@@ -110,10 +122,17 @@ QVariantList Controller::hints() const
 QString Controller::question() const
 {
     switch (m_input.prompt()) {
-    case PromptKind::GoTo: return tr("Go to bar");
+    case PromptKind::GoTo: return tr("Go to bar, instrument or rehearsal mark");
     case PromptKind::SendTo: return tr("Send to instrument");
-    case PromptKind::Transpose: return tr("Transpose by interval (-8 is an octave down)");
-    case PromptKind::Key: return tr("Key signature (D, Bb, F#m)");
+    case PromptKind::Transpose: return tr("Transpose by interval (-8 is an octave down) or to a key (D, Bb, F#m)");
+    case PromptKind::Key: {
+        const bool transposes = m_editor.score().written(m_editor.doc.staff, 0, {}).step != 0;
+        return transposes ? tr("Key signature at concert pitch (D, Bb, F#m)") : tr("Key signature (D, Bb, F#m)");
+    }
+    case PromptKind::Lyrics: return tr("Lyrics from this note on (glo-ri-a, _ holds a syllable)");
+    case PromptKind::Chords: return tr("Chord symbols (Am D7 | G: a space goes to the next beat, . skips one, | goes to the next bar)");
+    case PromptKind::Tempo: return tr("Tempo from this bar on (120, or Allegro 120)");
+    case PromptKind::Instrument: return tr("Add an instrument");
     case PromptKind::Time: return tr("Time signature (3/4, 6/8)");
     case PromptKind::None: break;
     }
@@ -160,9 +179,12 @@ void Controller::answer(const QString& text)
     update();
 }
 
-void Controller::answerStaff(int staff)
+void Controller::answerChoice(const QVariant& value)
 {
-    m_input.chooseSendTarget(staff);
+    if (m_input.prompt() == PromptKind::Instrument)
+        m_input.chooseInstrument(value.toString().toStdString());
+    else
+        m_input.chooseSendTarget(value.toInt());
     update();
 }
 
@@ -172,13 +194,20 @@ void Controller::cancelQuestion()
     update();
 }
 
-QVariantList Controller::staffChoices(const QString& filter) const
+QVariantList Controller::choices(const QString& filter) const
 {
     QVariantList out;
+    if (m_input.prompt() == PromptKind::Instrument) {
+        for (const Instrument& instrument : findInstruments(filter.trimmed().toStdString())) {
+            out.append(QVariantMap{{QStringLiteral("name"), QString::fromStdString(instrument.name)},
+                                   {QStringLiteral("value"), QString::fromStdString(instrument.id)}});
+        }
+        return out;
+    }
     for (int staff : sendTargets(m_editor, filter.trimmed().toStdString())) {
         out.append(QVariantMap{
             {QStringLiteral("name"), QString::fromStdString(m_editor.score().staffName(staff))},
-            {QStringLiteral("staff"), staff}});
+            {QStringLiteral("value"), staff}});
     }
     return out;
 }
@@ -526,7 +555,7 @@ QVariantMap Controller::createScore(const QVariantMap& form)
     Score score = makeScore(instruments, bars, *info);
     score.title = text("title").toStdString();
     score.composer = text("composer").toStdString();
-    score.quartersPerMinute = tempo;
+    score.barInfo[0].tempo = tempo;
     showScore(std::move(score), {}, true);
     update();
     return {};
@@ -666,6 +695,7 @@ QVariantList Controller::menu() const
 {
     static const std::pair<const char*, Args> items[] = {
         {"file.new", {}}, {"file.open", {}}, {"file.save", {}}, {"file.saveAs", {}}, {"app.palette", {}},
+        {"instrument.add", {}}, {"instrument.remove", {}}, {"tempo.set", {}}, {"view.concertPitch", {}},
         {"app.cheatSheet", {}}, {"app.keys", {}}, {"app.keypad", {}}, {"view.zoom", {{"by", "1"}}}, {"view.zoom", {{"by", "-1"}}},
         {"view.size", {{"by", "1"}}}, {"view.size", {{"by", "-1"}}}, {"view.contrast", {}}};
     QVariantList out;

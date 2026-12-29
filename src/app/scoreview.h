@@ -16,6 +16,10 @@ class ScoreView : public QQuickPaintedItem {
     Q_PROPERTY(QColor ink MEMBER m_ink NOTIFY colorsChanged)
     Q_PROPERTY(QColor editColor MEMBER m_editColor NOTIFY colorsChanged)
     Q_PROPERTY(QColor writeColor MEMBER m_writeColor NOTIFY colorsChanged)
+    Q_PROPERTY(QColor voice2Color MEMBER m_voice2Color NOTIFY colorsChanged)
+    Q_PROPERTY(QColor voice3Color MEMBER m_voice3Color NOTIFY colorsChanged)
+    Q_PROPERTY(QColor voice4Color MEMBER m_voice4Color NOTIFY colorsChanged)
+    Q_PROPERTY(QColor warningColor MEMBER m_warningColor NOTIFY colorsChanged) // for notes out of range
     // The playback marker, in item coordinates.
     Q_PROPERTY(QRectF playMarker READ playMarker NOTIFY playMarkerChanged)
 
@@ -25,6 +29,9 @@ public:
     Controller* controller() const { return m_controller; }
     void setController(Controller* controller);
     QRectF playMarker() const { return m_playMarker; }
+    double space() const; // pixels between two staff lines
+    // Where a point of the layout is in this item.
+    QPointF toItem(Point p) const { return {p.x * space(), (p.y - m_scroll) * space()}; }
 
     void paint(QPainter* painter) override;
 
@@ -43,7 +50,6 @@ protected:
     void geometryChange(const QRectF& now, const QRectF& before) override;
 
 private:
-    double space() const; // pixels between two staff lines
     void refresh();
     void updateLayout();
     void updatePlayMarker();
@@ -69,6 +75,10 @@ private:
     QColor m_paper = Qt::white;
     QColor m_ink = Qt::black;
     QColor m_editColor;
+    QColor m_voice2Color;
+    QColor m_voice3Color;
+    QColor m_voice4Color;
+    QColor m_warningColor;
     QColor m_writeColor; // the cursor's shape differs too
 };
 

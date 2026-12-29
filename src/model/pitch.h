@@ -32,4 +32,8 @@ Pitch transposeDiatonic(const Pitch& pitch, int steps, int fifths);
 // Moves by semitones and chooses a spelling that suits the key and the direction.
 Pitch transposeSemitones(const Pitch& pitch, int semitones, int fifths);
 
+// Moves by an exact interval, such as 4 steps and 7 semitones for a fifth. Respells what would need
+// more than two sharps or flats.
+Pitch transposeBy(const Pitch& pitch, int steps, int semitones);
+
 } // namespace toccata

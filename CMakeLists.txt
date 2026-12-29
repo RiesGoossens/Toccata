@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 0.3.0 LANGUAGES C CXX)
+project(Toccata VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,7 +29,8 @@ function(toccata_library name)
 endfunction()
 
 toccata_library(model
-    SOURCES src/model/pitch.cpp src/model/score.cpp src/model/instruments.cpp src/model/edit.cpp)
+    SOURCES src/model/pitch.cpp src/model/score.cpp src/model/instruments.cpp src/model/edit.cpp
+            src/model/notation.cpp)
 toccata_library(files
     SOURCES src/files/scorefile.cpp
     LINK toccata_model nlohmann_json::nlohmann_json)
@@ -83,7 +84,8 @@ add_executable(toccata_tests
     tests/layout_test.cpp
     tests/playback_test.cpp
     tests/files_test.cpp
-    tests/editing_test.cpp)
+    tests/editing_test.cpp
+    tests/real_scores_test.cpp)
 target_link_libraries(toccata_tests PRIVATE toccata_app Catch2::Catch2WithMain)
 target_compile_definitions(toccata_tests PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
 add_test(NAME unit COMMAND toccata_tests)
@@ -91,13 +93,14 @@ set_tests_properties(unit PROPERTIES TIMEOUT 60)
 
 # The real window, driven by simulated keys and mouse.
 add_executable(toccata_e2e tests/first_melody_test.cpp tests/safe_to_use_test.cpp
-    tests/keyboard_complete_test.cpp)
+    tests/keyboard_complete_test.cpp tests/real_scores_window_test.cpp)
 target_link_libraries(toccata_e2e PRIVATE toccata_app Catch2::Catch2 Qt6::Test)
 target_compile_definitions(toccata_e2e PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
-add_test(NAME first_melody COMMAND toccata_e2e "~[safe]~[keys]")
+add_test(NAME first_melody COMMAND toccata_e2e "~[safe]~[keys]~[real]")
 add_test(NAME safe_to_use COMMAND toccata_e2e "[safe]")
 add_test(NAME keyboard_complete COMMAND toccata_e2e "[keys]")
-set_tests_properties(first_melody safe_to_use keyboard_complete PROPERTIES
+add_test(NAME real_scores COMMAND toccata_e2e "[real]")
+set_tests_properties(first_melody safe_to_use keyboard_complete real_scores PROPERTIES
     TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;TOCCATA_AUDIO=null")
 

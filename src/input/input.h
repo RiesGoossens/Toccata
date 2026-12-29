@@ -37,6 +37,7 @@ public:
     PromptKind prompt() const { return m_prompt; }
     void submitPrompt(const std::string& text);
     void chooseSendTarget(int staff);
+    void chooseInstrument(const std::string& id);
     void cancelPrompt();
 
     // Forgets a half-typed action or key sequence.

@@ -1,5 +1,7 @@
 #include "commands/editor.h"
 
+#include "model/notation.h"
+
 namespace toccata {
 
 Editor::Editor(Score score, Transport* transport, FileActions* files, WindowActions* window) : transport(transport), files(files), window(window)
@@ -15,6 +17,7 @@ void Editor::open(Score score)
     doc.score = std::move(score);
     mode = Mode::Edit;
     inputAccidental.reset();
+    inputTriplet = false;
     anchor.reset();
     m_undo.clear();
     m_redo.clear();
@@ -64,16 +67,49 @@ std::string Editor::describePosition() const
     if (at.bar >= score().barCount())
         return out + ", end of score";
     out += ", bar " + std::to_string(at.bar + 1);
+    if (const std::string mark = score().rehearsalMark(at.bar); !mark.empty())
+        out += " at mark " + mark;
+    if (doc.voice > 0 || score().bar(doc.staff, at.bar).voices.size() > 1)
+        out += ", voice " + std::to_string(doc.voice + 1);
+    std::string extra;
+    for (const Mark& mark : score().bar(doc.staff, at.bar).marks) {
+        if (mark.at != at.offset)
+            continue;
+        extra += mark.kind == Mark::Chord ? ", chord symbol " + mark.text
+            : mark.kind == Mark::Dynamic  ? ", " + mark.text
+            : mark.kind == Mark::Crescendo ? ", crescendo"
+                                           : ", diminuendo";
+    }
     const Event* event = currentEvent();
     if (!event)
-        return out + ", empty bar";
+        return out + ", empty bar" + extra;
     out += ",";
-    for (const Note& note : event->notes)
-        out += " " + score().staves[doc.staff]->instrument.written(note.pitch()).name();
+    const Instrument& instrument = score().staves[doc.staff]->instrument;
+    std::string warning;
+    for (const Note& note : event->notes) {
+        out += " " + score().written(doc.staff, at.bar, note.pitch()).name();
+        if (!instrument.canPlay(note.pitch()))
+            warning = std::string(", too ") + (note.pitch().midi() < instrument.lowestMidi ? "low" : "high") + " for " + instrument.name;
+    }
     if (event->duration.dots)
         out += event->duration.dots > 1 ? " double-dotted" : " dotted";
     out += std::string(" ") + names[int(event->duration.value)];
-    return out + (event->isRest() ? " rest" : event->notes.size() > 1 ? " chord" : " note");
+    out += event->isRest() ? " rest" : event->notes.size() > 1 ? " chord" : " note";
+    if (event->triplet)
+        out += " in a triplet";
+    static const std::pair<Articulation, const char*> articulations[] = {
+        {Staccato, ", staccato"}, {Tenuto, ", tenuto"}, {Accent, ", accent"}, {Marcato, ", marcato"}, {Fermata, ", fermata"}};
+    for (const auto& [articulation, name] : articulations) {
+        if (event->articulations & articulation)
+            out += name;
+    }
+    if (event->slurEnd)
+        out += ", end of slur";
+    if (event->slurStart)
+        out += ", start of slur";
+    if (!event->lyric.empty() && event->lyric != "_")
+        out += ", lyric " + event->lyric;
+    return out + extra + warning;
 }
 
 } // namespace toccata

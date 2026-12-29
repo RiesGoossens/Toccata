@@ -3,6 +3,7 @@
 
 #include <QFont>
 #include <QPainter>
+#include <array>
 
 namespace toccata {
 
@@ -11,6 +12,10 @@ void loadMusicFont();
 
 struct PaintColors {
     QColor ink = Qt::black;
+    // For the second to the fourth voice and for notes out of range. Left out, everything is ink.
+    std::array<QColor, 4> tones = {};
+
+    QColor of(Tone tone) const { return tone > 0 && tones[size_t(tone) - 1].isValid() ? tones[size_t(tone) - 1] : ink; }
 };
 
 // Draws a layout in staff spaces; scale the painter first. Used for the screen, images and, later, print.

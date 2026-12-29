@@ -39,7 +39,7 @@ enum class CommandKind {
 };
 
 // Text the user must supply before the command can run.
-enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time };
+enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time, Lyrics, Chords, Tempo, Instrument };
 
 struct Command {
     std::string id;
@@ -72,6 +72,9 @@ private:
 
     std::vector<Command> m_commands;
 };
+
+// What the text box starts with for a question, so that lyrics and the like can be corrected.
+std::string promptStart(const Editor& editor, PromptKind kind);
 
 // The staves that the current music can be sent to and whose name matches `filter`, best first.
 // The source staff is left out, so "vio" finds the viola when sending from the violin.

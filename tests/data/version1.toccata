@@ -1,0 +1,48 @@
+{
+"format": "toccata",
+"version": 1,
+"title": "Old",
+"composer": "A. Composer",
+"tempo": 90.0,
+"nextId": 22,
+"bars": [
+{"beats":3,"beatUnit":4,"key":2},
+{"beats":3,"beatUnit":4,"key":2},
+{"beats":3,"beatUnit":4,"key":2},
+{"beats":3,"beatUnit":4,"key":2}
+],
+"staves": [
+{"id": 2, "part": 1,
+"instrument": {"id":"doublebass","name":"Double Bass","clef":"bass","midiProgram":43,"lowest":28,"highest":67,"writtenOctaves":1,"twoStaves":false},
+"bars": [
+[[{"id":8,"length":"4","notes":[{"id":9,"pitch":"D2"}]},{"id":12,"length":"2","notes":[{"id":13,"pitch":"F#2","tie":true}]}]],
+[[{"id":14,"length":"2","notes":[{"id":15,"pitch":"F#2"}]},{"id":16,"length":"4"}]],
+[[]],
+[[]]
+]},
+{"id": 4, "part": 3,
+"instrument": {"id":"tenor","name":"Tenor","clef":"treble8below","midiProgram":52,"lowest":48,"highest":69,"writtenOctaves":1,"twoStaves":false},
+"bars": [
+[[]],
+[[{"id":17,"length":"4.","notes":[{"id":18,"pitch":"G3"},{"id":19,"pitch":"B3"}]},{"id":20,"length":"8"},{"id":21,"length":"4"}]],
+[[]],
+[[]]
+]},
+{"id": 6, "part": 5,
+"instrument": {"id":"piano","name":"Piano","clef":"treble","midiProgram":0,"lowest":21,"highest":108,"writtenOctaves":0,"twoStaves":true},
+"bars": [
+[[]],
+[[]],
+[[]],
+[[]]
+]},
+{"id": 7, "part": 5,
+"instrument": {"id":"piano","name":"Piano","clef":"bass","midiProgram":0,"lowest":21,"highest":108,"writtenOctaves":0,"twoStaves":true},
+"bars": [
+[[]],
+[[]],
+[[]],
+[[]]
+]}
+]
+}

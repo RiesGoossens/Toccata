@@ -1,7 +1,9 @@
 #pragma once
 #include "app/window.h"
+#include "helpers.h"
 
 #include <QImage>
+#include <QQuickItem>
 #include <QTemporaryDir>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
@@ -47,5 +49,58 @@ inline AppOptions testOptions(const QString& dataFolder, bool startScreen)
     options.dataFolder = dataFolder;
     return options;
 }
+
+// Finds a visible item by its text; those made by a Repeater are only children in the scene.
+inline QQuickItem* itemWithText(QQuickItem* root, const QString& text)
+{
+    if (!root->isVisible())
+        return nullptr;
+    if (root->property("text").toString() == text)
+        return root;
+    const QList<QQuickItem*> children = root->childItems();
+    for (auto it = children.rbegin(); it != children.rend(); ++it) { // what is on top first
+        if (QQuickItem* found = itemWithText(*it, text))
+            return found;
+    }
+    return nullptr;
+}
+
+inline void click(QQuickWindow* window, const QString& text)
+{
+    INFO(text.toStdString());
+    QTest::qWait(30); // lists are laid out with the next frame
+    QQuickItem* item = itemWithText(window->contentItem(), text);
+    REQUIRE(item);
+    QTest::mouseClick(window, Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
+}
+
+struct App {
+    explicit App(const QTemporaryDir& folder, bool startScreen = false, AppOptions options = {})
+        : window([&] {
+              options.silent = true;
+              options.startScreen = startScreen;
+              options.dataFolder = folder.path();
+              return options;
+          }())
+        , keys(window.window())
+    {
+        REQUIRE(QTest::qWaitForWindowActive(window.window()));
+    }
+    const Controller& c() { return window.controller(); }
+    // Types an answer to a question, spaces included.
+    void answer(const char* text)
+    {
+        INFO(text);
+        REQUIRE(c().asking());
+        for (const char* t = text; *t; ++t)
+            QTest::keyClick(window.window(), *t);
+        keys.enter();
+        CHECK_FALSE(c().asking());
+    }
+    std::string part(int staff = 0) { return describeStaff(c().editor().score(), staff); }
+
+    Window window;
+    Typist keys;
+};
 
 } // namespace toccata

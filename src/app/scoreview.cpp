@@ -126,7 +126,7 @@ void ScoreView::paint(QPainter* painter)
     painter->setRenderHint(QPainter::Antialiasing);
     paintSelection(*painter);
     paintCursor(*painter);
-    paintLayout(*painter, m_layout, {m_ink});
+    paintLayout(*painter, m_layout, {m_ink, {m_voice2Color, m_voice3Color, m_voice4Color, m_warningColor}});
     paintNextNote(*painter);
 }
 
@@ -156,24 +156,28 @@ void ScoreView::paintCursor(QPainter& painter) const
 {
     const Editor& editor = m_controller->editor();
     const Moment at = editor.doc.cursor;
-    const Slot* slot = m_layout.slotAt(editor.doc.staff, at);
-    if (!slot)
+    if (m_layout.systems.empty())
         return;
+    // Nothing is there yet at the end of the score, or in a voice that is about to start.
+    const bool atEnd = at.bar >= editor.score().barCount();
+    const Slot* slot = m_layout.slotAt(editor.doc.staff, at, editor.doc.voice);
+    const bool found = slot && slot->at == at;
+    const double top = m_layout.systems[size_t(m_layout.systemOf(at.bar))].staffTops[size_t(editor.doc.staff)];
+    const double left = found ? slot->x : m_layout.xAt(at);
     if (editor.mode == Mode::Write) {
-        const bool atEnd = at.bar >= editor.score().barCount();
         const double x = atEnd ? m_layout.barEnd.back() + 0.6
-            : at.offset == Fraction(0) ? std::min(slot->x, m_layout.musicStart[at.bar] + 1.2) - 0.5
-                                       : slot->x - 0.5;
+            : at.offset == Fraction(0) ? std::min(left, m_layout.musicStart[at.bar] + 1.2) - 0.5
+                                       : left - 0.5;
         painter.setPen(QPen(m_writeColor, 0.3));
-        painter.drawLine(QPointF(x, slot->top - 2), QPointF(x, slot->top + 6));
-        painter.drawLine(QPointF(x - 0.6, slot->top - 2), QPointF(x + 0.6, slot->top - 2));
-        painter.drawLine(QPointF(x - 0.6, slot->top + 6), QPointF(x + 0.6, slot->top + 6));
+        painter.drawLine(QPointF(x, top - 2), QPointF(x, top + 6));
+        painter.drawLine(QPointF(x - 0.6, top - 2), QPointF(x + 0.6, top - 2));
+        painter.drawLine(QPointF(x - 0.6, top + 6), QPointF(x + 0.6, top + 6));
     } else {
         QColor fill = m_editColor;
         fill.setAlpha(45);
         painter.setPen(QPen(m_editColor, 0.12));
         painter.setBrush(fill);
-        painter.drawRoundedRect(QRectF(slot->x - 0.4, slot->top - 2, 2.2, 8), 0.4, 0.4);
+        painter.drawRoundedRect(QRectF(left - 0.4, top - 2, 2.2, 8), 0.4, 0.4);
     }
 }
 
@@ -189,7 +193,10 @@ void ScoreView::keyPressEvent(QKeyEvent* event)
 
 std::optional<Layout::Hit> ScoreView::hitAt(QPointF position) const
 {
-    return m_layout.hitTest({position.x() / space(), position.y() / space() + m_scroll});
+    // While writing, only the current voice counts.
+    const bool writing = m_controller->writing();
+    return m_layout.hitTest({position.x() / space(), position.y() / space() + m_scroll},
+                            writing ? std::optional(m_controller->editor().doc.voice) : std::nullopt);
 }
 
 Moment ScoreView::writePlace(const Layout::Hit& hit) const
@@ -197,7 +204,7 @@ Moment ScoreView::writePlace(const Layout::Hit& hit) const
     const Editor& editor = m_controller->editor();
     const Fraction step = Duration{editor.inputDuration.value, 0}.length();
     const Event* event = eventAt(editor.score(), hit.staff, editor.doc.voice, hit.at);
-    if (event && event->duration.length() <= step)
+    if (event && (event->length() <= step || event->triplet))
         return hit.at;
     // Inside something longer, go by the length of the next note.
     const Fraction place = step * Fraction(int64_t(hit.time / step.toDouble() + 1e-6));
@@ -217,6 +224,8 @@ void ScoreView::placeCursor(QPointF position, bool extend)
               {"offset", std::to_string(hit->at.offset.num()) + "/" + std::to_string(hit->at.offset.den())}};
     if (extend)
         args.set("extend", "1");
+    else
+        args.set("voice", std::to_string(hit->voice));
     m_controller->perform("cursor.place", args);
 }
 
@@ -277,7 +286,7 @@ void ScoreView::paintNextNote(QPainter& painter) const
     const Moment at = writePlace(*hit);
     const NoteValue value = m_controller->editor().inputDuration.value;
     const double x = m_layout.xAt(at);
-    const double top = m_layout.slotAt(hit->staff, at)->top;
+    const double top = m_layout.systems[size_t(m_layout.systemOf(at.bar))].staffTops[size_t(hit->staff)];
     const double y = 2 - hit->fromMiddle * 0.5;
     Layout note;
     note.glyphs.push_back({value == NoteValue::Whole ? U'\uE0A2' : value == NoteValue::Half ? U'\uE0A3' : U'\uE0A4', {x, top + y}});

@@ -10,49 +10,6 @@ using namespace toccata;
 
 namespace {
 
-// Finds a visible item by its text; those made by a Repeater are only children in the scene.
-QQuickItem* itemWithText(QQuickItem* root, const QString& text)
-{
-    if (!root->isVisible())
-        return nullptr;
-    if (root->property("text").toString() == text)
-        return root;
-    const QList<QQuickItem*> children = root->childItems();
-    for (auto it = children.rbegin(); it != children.rend(); ++it) { // what is on top first
-        if (QQuickItem* found = itemWithText(*it, text))
-            return found;
-    }
-    return nullptr;
-}
-
-void click(QQuickWindow* window, const QString& text)
-{
-    INFO(text.toStdString());
-    QTest::qWait(30); // lists are laid out with the next frame
-    QQuickItem* item = itemWithText(window->contentItem(), text);
-    REQUIRE(item);
-    QTest::mouseClick(window, Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
-}
-
-struct App {
-    explicit App(const QTemporaryDir& folder, bool startScreen = false, AppOptions options = {})
-        : window([&] {
-              options.silent = true;
-              options.startScreen = startScreen;
-              options.dataFolder = folder.path();
-              return options;
-          }())
-        , keys(window.window())
-    {
-        REQUIRE(QTest::qWaitForWindowActive(window.window()));
-    }
-    const Controller& c() { return window.controller(); }
-    std::string part(int staff = 0) { return describeStaff(c().editor().score(), staff); }
-
-    Window window;
-    Typist keys;
-};
-
 QStringList spoken;
 QStringList problems;
 
@@ -125,7 +82,7 @@ TEST_CASE("The command palette finds and runs commands by keyboard and mouse", "
 
     app.keys.press(Qt::Key_K, Qt::ControlModifier);
     app.keys.type("bar");
-    click(app.window.window(), QStringLiteral("Go to bar"));
+    click(app.window.window(), QStringLiteral("Go to a bar, instrument or rehearsal mark"));
     CHECK(app.c().asking());
     app.keys.type("3");
     app.keys.enter();
@@ -148,7 +105,7 @@ TEST_CASE("Keys are changed by keyboard and stay after a restart", "[keys]")
         app.keys.enter();
         KeyScreen& keys = *app.window.controller().keys();
         REQUIRE(keys.capturing());
-        CHECK(keys.captureTitle() == QStringLiteral("Go to bar"));
+        CHECK(keys.captureTitle() == QStringLiteral("Go to a bar, instrument or rehearsal mark"));
         app.keys.type("r"); // taken by Repeat music
         CHECK(keys.captureMessage().contains(QStringLiteral("Repeat music")));
         QTest::qWait(30);
@@ -298,7 +255,7 @@ TEST_CASE("The cheat sheet shows the user's keys and makes a PDF", "[keys]")
         CHECK_FALSE(list.last().toMap().contains(QStringLiteral("section")));
         for (const QVariant& line : list) {
             ++lines;
-            found = found || (line.toMap()[QStringLiteral("title")] == QStringLiteral("Go to bar")
+            found = found || (line.toMap()[QStringLiteral("title")] == QStringLiteral("Go to a bar, instrument or rehearsal mark")
                               && line.toMap()[QStringLiteral("keys")].toStringList() == QStringList{QStringLiteral("X")});
         }
     }
@@ -480,12 +437,12 @@ TEST_CASE("A screen reader hears what happens and finds a name for everything", 
     names("score");
     app.keys.press(Qt::Key_K, Qt::ControlModifier);
     app.keys.type("transp");
-    CHECK(heard(QStringLiteral("Transpose, T")));
+    CHECK(heard(QStringLiteral("Transpose by an interval or to a key, T")));
     names("palette");
     app.keys.press(Qt::Key_Escape);
     app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
     app.keys.type("jump");
-    CHECK(heard(QStringLiteral("Go to bar, Edit mode, G")));
+    CHECK(heard(QStringLiteral("Go to a bar, instrument or rehearsal mark, Edit mode, G")));
     app.keys.enter();
     app.keys.type("r");
     CHECK(heard(QStringLiteral("Repeat music")));

@@ -1,6 +1,7 @@
 #pragma once
 #include "model/edit.h"
 #include "model/instruments.h"
+#include "model/notation.h"
 
 #include <random>
 
@@ -18,12 +19,21 @@ public:
     void step()
     {
         const int staff = pick(3);
+        const int voice = pick(3) ? 0 : pick(maxVoices);
+        const std::optional<int> only = pick(2) ? std::optional(voice) : std::nullopt;
         const Moment at = place();
         const Fraction length = lengths();
         const Moment end = advance(score, at, length);
-        switch (pick(12)) {
-        case 0: score = copyRange(score, {staff, at, end, pick(3 - staff)}, pick(3), place()); break;
-        case 1: score = clearRange(score, {staff, at, end, pick(3 - staff)}); break;
+        switch (pick(22)) {
+        case 0: {
+            const Range range = wholeTriplets(score, {staff, at, end, pick(3 - staff), only});
+            const int to = pick(3);
+            const std::optional<int> toVoice = only && pick(2) ? std::optional(pick(maxVoices)) : std::nullopt;
+            const Moment start = pastePlace(score, to, std::min(range.moreStaves, 2 - to), toVoice ? toVoice : only, place());
+            score = copyRange(score, range, to, start, toVoice);
+            break;
+        }
+        case 1: score = clearRange(score, {staff, at, end, pick(3 - staff), only}); break;
         case 2:
             if (score.barCount() < 30)
                 score = insertBars(score, pick(score.barCount() + 1), 1 + pick(2));
@@ -44,7 +54,7 @@ public:
         }
         case 5: score = withKey(score, at.bar, at.bar + 1 + pick(score.barCount() - at.bar), pick(15) - 7); break;
         case 6:
-            if (auto tied = toggleTie(score, staff, 0, at))
+            if (auto tied = toggleTie(score, staff, voice, at))
                 score = std::move(*tied);
             break;
         case 7: {
@@ -54,13 +64,54 @@ public:
             });
             break;
         }
+        case 8:
+            if (auto changed = toggleTriplet(score, staff, voice, startAt(staff, voice, at)))
+                score = std::move(*changed);
+            break;
+        case 9: score = withLength(score, staff, voice, startAt(staff, voice, at), duration()); break;
+        case 10: {
+            // A slur over what is in the range, if it is long enough.
+            const Range range{staff, at, end, 0, voice};
+            std::vector<Moment> starts;
+            mapNotes(score, range, [&](Event&, int, Moment m) { starts.push_back(m); });
+            if (starts.size() > 1) {
+                score = withoutBrokenTies(mapNotes(score, range, [&](Event& e, int, Moment m) {
+                    e.slurStart = m == starts.front() || (m == starts.back() && e.slurStart);
+                    e.slurEnd = m == starts.back() || (m == starts.front() && e.slurEnd);
+                }));
+            }
+            break;
+        }
+        case 11: {
+            const unsigned articulations = unsigned(pick(32));
+            score = mapNotes(score, {staff, at, end, 0, only}, [&](Event& e, int, Moment) { e.articulations = articulations; });
+            break;
+        }
+        case 12: score = withLyrics(score, staff, voice, at, {"Glo-", "ri-", "a", "_"}).score; break;
+        case 13:
+            if (auto chords = withChords(score, staff, at, pick(3) ? "Am7 . Bb/D | F#dim" : ""))
+                score = std::move(*chords);
+            break;
+        case 14: score = withDynamic(score, staff, at, pick(4) ? dynamicLevels()[size_t(pick(8))] : ""); break;
+        case 15: score = withHairpin(score, staff, at, end, pick(2) ? Mark::Crescendo : Mark::Diminuendo); break;
+        case 16: {
+            BarInfo& info = score.barInfo[size_t(at.bar)];
+            info.rehearsal = !info.rehearsal;
+            info.tempo = at.bar == 0 || pick(2) ? 40 + pick(100) : 0;
+            info.tempoText = info.tempo > 0 && pick(2) ? "Allegro" : "";
+            break;
+        }
+        case 17:
+            if (auto written = writeNote(score, staff, voice, at, {NoteValue(pick(6)), 0}, true, {{{pick(7), 0, 5}}}))
+                score = std::move(written->score);
+            break;
         default: {
             std::vector<NewNote> notes;
             if (pick(4))
                 notes.push_back({{pick(7), pick(5) - 2, 5}});
             if (!notes.empty() && pick(3) == 0)
                 notes.push_back({{pick(7), 0, 6}});
-            score = writeEvent(score, staff, 0, at, length, notes);
+            score = writeEvent(score, staff, voice, at, length, notes);
         }
         }
     }
@@ -72,11 +123,18 @@ private:
         const Fraction steps = score.barInfo[bar].length() * Fraction(32);
         return {bar, {pick(int(steps.num() / steps.den())), 32}};
     }
-    Fraction lengths()
+    Moment startAt(int staff, int voice, Moment at) const
+    {
+        Fraction start;
+        eventAt(score, staff, voice, at, &start);
+        return {at.bar, start};
+    }
+    Duration duration()
     {
         const NoteValue value = NoteValue(pick(6));
-        return Duration{value, pick(value == NoteValue::ThirtySecond ? 2 : 3)}.length();
+        return {value, pick(value == NoteValue::ThirtySecond ? 2 : 3)};
     }
+    Fraction lengths() { return duration().length(); }
 
     std::mt19937 m_random;
 };

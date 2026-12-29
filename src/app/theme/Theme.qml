@@ -20,5 +20,10 @@ QtObject {
     readonly property color write: highContrast ? "#ffb45c" : "#b84700"
     readonly property color play: highContrast ? "#7dff9b" : "#117733"
     readonly property color onBadge: highContrast ? "#000000" : "#ffffff"
+    // Safe for the common kinds of colour blindness. The status bar names the voice and the warning too.
+    readonly property color voice2: highContrast ? "#8ecbff" : "#0b5fa5"
+    readonly property color voice3: highContrast ? "#7dff9b" : "#00704a"
+    readonly property color voice4: highContrast ? "#ffb3e6" : "#8f3a76"
+    readonly property color outOfRange: highContrast ? "#ff9d5c" : "#c43c00"
     readonly property color music: highContrast ? "#ffffff" : "#000000"
 }

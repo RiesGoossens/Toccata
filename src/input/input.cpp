@@ -202,6 +202,14 @@ void InputEngine::chooseSendTarget(int staff)
     submitPrompt("");
 }
 
+void InputEngine::chooseInstrument(const std::string& id)
+{
+    if (m_prompt != PromptKind::Instrument)
+        return;
+    m_args.set("id", id);
+    submitPrompt("");
+}
+
 void InputEngine::cancelPrompt()
 {
     say("");

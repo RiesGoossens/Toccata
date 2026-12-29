@@ -3,7 +3,8 @@
 
 #include <functional>
 
-// Edits. Each takes a score and returns a new one; none of them can leave a bar with the wrong length.
+// Edits. Each takes a score and returns a new one; none of them can leave a bar with the wrong length
+// or a triplet that does not add up.
 
 namespace toccata {
 
@@ -16,15 +17,40 @@ struct NewNote {
 Score withBarCount(const Score& score, int count);
 
 // Writes a note, chord or rest (no notes) over whatever is there. Adds bars as needed and splits
-// at barlines, tying the pieces. Anything cut short is filled up with rests.
+// at barlines, tying the pieces. Anything cut short is filled up with rests, and a triplet that is
+// cut is broken up.
 Score writeEvent(const Score& score, int staff, int voice, Moment at, Fraction length,
                  const std::vector<NewNote>& notes);
 
-// Copies `source` over what is at `to`, for all voices and staves. The copy gets its own IDs.
-// Staves that would fall below the last one are left out.
-Score copyRange(const Score& score, const Range& source, int toStaff, Moment to);
+struct Written {
+    Score score;
+    Moment end; // where the new note stops
+};
+// Writes a note, chord or rest as it is typed. Inside a triplet it becomes part of the triplet.
+// With `triplet`, elsewhere, it starts a new one that has room for three of its kind; nullopt if
+// that does not fit in the bar.
+std::optional<Written> writeNote(const Score& score, int staff, int voice, Moment at, Duration duration,
+                                 bool triplet, const std::vector<NewNote>& notes);
+
+// Gives the event at a moment another length. It keeps its notes, articulations and lyric.
+Score withLength(const Score& score, int staff, int voice, Moment at, Duration duration);
+
+// Turns a note into the first of a triplet that is as long as the note was, or a triplet back into
+// one note. nullopt if there is no note value for it.
+std::optional<Score> toggleTriplet(const Score& score, int staff, int voice, Moment at);
+
+// The range made long enough to hold only whole triplets, because part of one cannot be copied.
+Range wholeTriplets(const Score& score, Range range);
+
+// Copies `source` over what is at `to`, for all its voices and staves. The copy gets its own IDs.
+// Staves that would fall below the last one are left out. Triplets are copied whole.
+// A range of one voice goes to `toVoice`, or else to the same voice.
+Score copyRange(const Score& score, const Range& source, int toStaff, Moment to, std::optional<int> toVoice = {});
 // The same, from another score or an older version.
-Score pasteRange(const Score& score, const Score& from, const Range& source, int toStaff, Moment to);
+Score pasteRange(const Score& score, const Score& from, const Range& source, int toStaff, Moment to,
+                 std::optional<int> toVoice = {});
+// Where a copy to `to` really starts: at the start of a triplet, if it is in one.
+Moment pastePlace(const Score& score, int staff, int moreStaves, std::optional<int> voice, Moment to);
 
 // Turns everything in a range into rests.
 Score clearRange(const Score& score, const Range& range);
@@ -40,7 +66,7 @@ Score withKey(const Score& score, int first, int end, int fifths);
 // their pitch and length; those that now cross a barline are split and tied. The number of bars can change.
 Score withTime(const Score& score, int first, int end, int beats, int beatUnit);
 
-// Removes ties that do not lead to the same pitch.
+// Removes ties that do not lead to the same pitch, and slurs without a start or an end.
 Score withoutBrokenTies(const Score& score);
 
 // Ties the event at a moment to the next one where they share pitches, or removes the ties.
@@ -51,15 +77,21 @@ std::optional<Score> toggleTie(const Score& score, int staff, int voice, Moment 
 Score mapPitches(const Score& score, const Range& range,
                  const std::function<Pitch(const Pitch&, const BarInfo&)>& change);
 
-// Changes the notes of the event at a moment, including everything tied to it.
+// Changes every note and chord that starts in a range, but not its length or pitches.
+Score mapNotes(const Score& score, const Range& range, const std::function<void(Event&, int voice, Moment)>& change);
+
+// Changes the marks of one bar.
+Score mapMarks(const Score& score, int staff, int bar, const std::function<void(std::vector<Mark>&)>& change);
+
+// Changes the notes of the event at a moment, including everything tied to it. The bar is the event's.
 Score mapTiedEvent(const Score& score, int staff, int voice, Moment at,
-                   const std::function<Pitch(const Pitch&, const BarInfo&)>& change);
+                   const std::function<Pitch(const Pitch&, int bar)>& change);
 
 // Adds a note to the chord at a moment, including everything tied to it.
 Score addToChord(const Score& score, int staff, int voice, Moment at, const Pitch& pitch);
 
-// The accidental that a new note on this staff position would have on the page: the last one
+// The accidental that a new note on this written staff position would have on the page: the last one
 // written there earlier in the bar, or else the key signature.
-int alterInForce(const Score& score, int staff, Moment at, int diatonic);
+int alterInForce(const Score& score, int staff, Moment at, int writtenDiatonic);
 
 } // namespace toccata

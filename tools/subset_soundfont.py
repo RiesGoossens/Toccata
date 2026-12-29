@@ -2,7 +2,8 @@
 
 Usage: python subset_soundfont.py IN OUT BANK:PROGRAM [BANK:PROGRAM ...] [--velocity N]
 
-With --velocity, only the loudness layers that play at that MIDI velocity are kept.
+With --velocity, only the loudness layers that play at that MIDI velocity are kept, and they are
+used for every velocity.
 """
 import argparse
 import struct
@@ -77,6 +78,8 @@ def main(src, dst, wanted, velocity=None):
                     silent = not (amount & 0xff) <= velocity <= (amount >> 8)
                 if silent:
                     break
+                if op == GEN_VELOCITY_RANGE and velocity is not None:
+                    continue
                 gens.append(struct.pack("<HH", op, resolve(amount) if op == link_gen else amount))
             if silent:
                 continue

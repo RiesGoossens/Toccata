@@ -72,6 +72,9 @@ struct Document {
     Moment cursor;                    // in write mode, where the next note goes
     std::optional<Range> selection;
     std::optional<Moment> lastEntered; // the note just written, which J, K and arrows act on
+    // A slur that is being written: it starts at the next note, or did at this one.
+    bool slurNext = false;
+    std::optional<Moment> slurFrom;
 };
 
 // The open score plus the state of the user's session. Only commands change it.
@@ -87,6 +90,7 @@ public:
     Mode mode = Mode::Edit;
     Duration inputDuration;
     std::optional<int> inputAccidental; // applies to the next note only
+    bool inputTriplet = false;
     std::optional<Anchor> anchor;
     std::optional<Clipping> clipboard;
     std::optional<RepeatableEdit> lastEdit;

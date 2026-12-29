@@ -31,6 +31,7 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QString windowTitle READ windowTitle NOTIFY changed)
     Q_PROPERTY(bool writing READ writing NOTIFY changed)
     Q_PROPERTY(bool selecting READ selecting NOTIFY changed)
+    Q_PROPERTY(int selectedVoice READ selectedVoice NOTIFY changed)
     Q_PROPERTY(QString inputText READ inputText NOTIFY changed)
     Q_PROPERTY(QString pendingText READ pendingText NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -38,7 +39,8 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QString positionText READ positionText NOTIFY changed)
     Q_PROPERTY(QVariantList hints READ hints NOTIFY changed)
     Q_PROPERTY(bool asking READ asking NOTIFY changed)
-    Q_PROPERTY(bool askingForStaff READ askingForStaff NOTIFY changed)
+    Q_PROPERTY(bool askingForChoice READ askingForChoice NOTIFY changed)
+    Q_PROPERTY(QString startText READ startText NOTIFY changed)
     Q_PROPERTY(QString question READ question NOTIFY changed)
     Q_PROPERTY(Overlay overlay READ overlay NOTIFY changed)
     Q_PROPERTY(toccata::KeyScreen* keys READ keys CONSTANT)
@@ -83,6 +85,8 @@ public:
     QString windowTitle() const;
     bool writing() const { return m_editor.mode == Mode::Write; }
     bool selecting() const { return m_editor.anchor && m_editor.anchor->keep; }
+    // If only one voice is selected, its number; otherwise 0.
+    int selectedVoice() const;
     QString inputText() const;
     QString pendingText() const { return QString::fromStdString(m_input.pendingText()); }
     QString message() const;
@@ -90,7 +94,10 @@ public:
     QString positionText() const { return QString::fromStdString(m_editor.describePosition()); }
     QVariantList hints() const;
     bool asking() const { return m_input.prompt() != PromptKind::None; }
-    bool askingForStaff() const { return m_input.prompt() == PromptKind::SendTo; }
+    // The answer is one of choices().
+    bool askingForChoice() const { return m_input.prompt() == PromptKind::SendTo || m_input.prompt() == PromptKind::Instrument; }
+    // What the answer is now, to be corrected.
+    QString startText() const { return QString::fromStdString(promptStart(m_editor, m_input.prompt())); }
     QString question() const;
     bool playing() const { return m_player.isPlaying(); }
     // A question with buttons, as {text, buttons: [{key, label}]}. Empty if there is none.
@@ -126,10 +133,10 @@ public:
     Q_INVOKABLE void runAction(int action); // in allActions()
     Q_INVOKABLE void closeOverlay();
     Q_INVOKABLE void answer(const QString& text);
-    Q_INVOKABLE void answerStaff(int staff);
+    Q_INVOKABLE void answerChoice(const QVariant& value);
     Q_INVOKABLE void cancelQuestion();
-    // Instruments that match the text, as {name, staff}.
-    Q_INVOKABLE QVariantList staffChoices(const QString& filter) const;
+    // Answers that match the text, as {name, value}: staves to send to or instruments to add.
+    Q_INVOKABLE QVariantList choices(const QString& filter) const;
 
     Q_INVOKABLE void choose(int button);
     Q_INVOKABLE void activateStartItem(int index);

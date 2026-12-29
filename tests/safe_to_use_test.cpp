@@ -83,7 +83,7 @@ TEST_CASE("A score by keyboard alone: new, write, edit, save, close, open again"
         CHECK(editor.score().staffCount() == 3);
         CHECK(editor.score().barCount() == 8);
         CHECK(editor.score().barInfo[7] == BarInfo{3, 4, 2});
-        CHECK(editor.score().quartersPerMinute == 90);
+        CHECK(editor.score().tempoAt(0) == 90);
         CHECK_FALSE(c.hasUnsavedChanges());
 
         keys.type("i5def6.a");
