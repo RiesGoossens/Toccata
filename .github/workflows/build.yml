@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          locked: true
+      - run: pixi run test
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          locked: true
+      - run: pixi run test
+      - run: pixi run package
+      # Start the app the way a user would: from another folder, without the build tools on the path.
+      - name: Start the packaged app
+        shell: pwsh
+        run: |
+          Move-Item dist/Toccata "$env:RUNNER_TEMP/Toccata"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:TOCCATA_AUDIO = "null"
+          $app = Start-Process "$env:RUNNER_TEMP/Toccata/Toccata.exe" -ArgumentList "--smoke-test" -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "The app did not close in time." }
+          if ($app.ExitCode -ne 0) { throw "The app failed with exit code $($app.ExitCode)." }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Toccata-Windows
+          path: ${{ runner.temp }}/Toccata
+          if-no-files-found: error

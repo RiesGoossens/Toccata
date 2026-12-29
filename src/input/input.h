@@ -1,0 +1,57 @@
+#pragma once
+#include "input/keymap.h"
+
+namespace toccata {
+
+struct Hint {
+    std::string keys;
+    std::string label;
+};
+
+// Turns key presses into commands: modes, key sequences, and action-count-target ("R 8 M").
+class InputEngine {
+public:
+    InputEngine(Editor& editor, const CommandRegistry& commands, KeyMap keymap);
+
+    // Handles one key, named as in the key map.
+    void press(const std::string& key);
+
+    // The question being asked, if any. The window shows a text box and calls submit or cancel.
+    PromptKind prompt() const { return m_prompt; }
+    void submitPrompt(const std::string& text);
+    void chooseSendTarget(int staff);
+    void cancelPrompt();
+
+    // Forgets a half-typed action or key sequence.
+    void reset();
+
+    // Keys typed so far of an unfinished action, such as "R 8".
+    std::string pendingText() const;
+    // Feedback from the last action. Empty when there is nothing to say.
+    const std::string& message() const { return m_message; }
+    bool messageIsError() const { return m_messageIsError; }
+    // Keys that make sense now.
+    std::vector<Hint> hints() const;
+
+private:
+    std::string modeName() const;
+    void start(const Command& command, const Args& args, const std::string& keys);
+    void execute(const Command& command, const Args& args);
+    void pressAfterAction(const std::string& key);
+    void say(const std::string& message, bool isError = false);
+
+    Editor& m_editor;
+    const CommandRegistry& m_commands;
+    KeyMap m_keymap;
+
+    std::string m_sequence;             // keys of an unfinished sequence
+    const Command* m_action = nullptr;  // waiting for a count and target, or for the prompt
+    Args m_args;
+    std::string m_actionKeys;
+    std::string m_count;
+    PromptKind m_prompt = PromptKind::None;
+    std::string m_message;
+    bool m_messageIsError = false;
+};
+
+} // namespace toccata

@@ -1,0 +1,92 @@
+cmake_minimum_required(VERSION 3.28)
+project(Toccata VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_AUTOMOC ON)
+add_compile_definitions(QT_NO_KEYWORDS NOMINMAX)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
+find_package(nlohmann_json REQUIRED)
+find_package(Catch2 3 REQUIRED)
+find_package(Threads REQUIRED)
+
+if(MSVC)
+    add_compile_options(/W4 /utf-8 /permissive-)
+else()
+    add_compile_options(-Wall -Wextra)
+endif()
+
+# Libraries depend only on the ones above them. Qt starts at `platform` and `render`.
+function(toccata_library name)
+    cmake_parse_arguments(ARG "" "" "SOURCES;LINK" ${ARGN})
+    add_library(toccata_${name} STATIC ${ARG_SOURCES})
+    target_include_directories(toccata_${name} PUBLIC src)
+    target_link_libraries(toccata_${name} PUBLIC ${ARG_LINK})
+endfunction()
+
+toccata_library(model
+    SOURCES src/model/pitch.cpp src/model/score.cpp src/model/edit.cpp)
+toccata_library(commands
+    SOURCES src/commands/editor.cpp src/commands/commands.cpp
+    LINK toccata_model)
+toccata_library(input
+    SOURCES src/input/keymap.cpp src/input/input.cpp
+    LINK toccata_commands nlohmann_json::nlohmann_json)
+toccata_library(layout
+    SOURCES src/layout/layout.cpp
+    LINK toccata_model)
+toccata_library(playback
+    SOURCES src/playback/sequence.cpp src/playback/synth.cpp src/playback/player.cpp
+            src/playback/third_party.c
+    LINK toccata_commands Threads::Threads ${CMAKE_DL_LIBS})
+target_include_directories(toccata_playback SYSTEM PRIVATE third_party)
+if(NOT MSVC)
+    set_source_files_properties(src/playback/third_party.c PROPERTIES COMPILE_OPTIONS "-w")
+else()
+    set_source_files_properties(src/playback/third_party.c PROPERTIES COMPILE_OPTIONS "/W0")
+endif()
+toccata_library(platform
+    SOURCES src/platform/keys.cpp
+    LINK Qt6::Gui)
+toccata_library(render
+    SOURCES src/render/painter.cpp
+    LINK toccata_layout Qt6::Gui)
+toccata_library(app
+    SOURCES src/app/controller.cpp src/app/scoreview.cpp src/app/window.cpp
+    LINK toccata_input toccata_playback toccata_platform toccata_render Qt6::Quick Qt6::QuickControls2)
+qt_add_resources(toccata_app resources
+    PREFIX /
+    FILES
+        src/app/qml/Main.qml
+        resources/fonts/Bravura.otf
+        resources/keymaps/default.json
+        resources/sounds/strings.sf3)
+
+add_executable(Toccata WIN32 src/app/main.cpp)
+target_link_libraries(Toccata PRIVATE toccata_app)
+target_compile_definitions(Toccata PRIVATE TOCCATA_VERSION="${PROJECT_VERSION}")
+add_custom_target(run COMMAND Toccata USES_TERMINAL)
+
+enable_testing()
+add_executable(toccata_tests
+    tests/model_test.cpp
+    tests/commands_test.cpp
+    tests/input_test.cpp
+    tests/layout_test.cpp
+    tests/playback_test.cpp)
+target_link_libraries(toccata_tests PRIVATE toccata_app Catch2::Catch2WithMain)
+target_compile_definitions(toccata_tests PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
+add_test(NAME unit COMMAND toccata_tests)
+set_tests_properties(unit PROPERTIES TIMEOUT 60)
+
+add_executable(toccata_e2e tests/first_melody_test.cpp)
+target_link_libraries(toccata_e2e PRIVATE toccata_app Catch2::Catch2 Qt6::Test)
+add_test(NAME first_melody COMMAND toccata_e2e)
+set_tests_properties(first_melody PROPERTIES
+    TIMEOUT 60
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;TOCCATA_AUDIO=null")
+
+include(cmake/package.cmake)

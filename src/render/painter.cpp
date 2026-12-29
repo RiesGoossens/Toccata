@@ -1,0 +1,90 @@
+#include "render/painter.h"
+
+#include <QFontDatabase>
+#include <QFontMetricsF>
+#include <QGuiApplication>
+#include <QPainterPath>
+#include <QRawFont>
+
+namespace toccata {
+namespace {
+
+QRawFont& musicFont()
+{
+    static QRawFont font;
+    return font;
+}
+
+void paintGlyph(QPainter& painter, char32_t symbol, QPointF at)
+{
+    // Outlines rather than text: they scale smoothly and do not depend on the system's text engine.
+    static QHash<char32_t, QPainterPath> cache;
+    auto path = cache.find(symbol);
+    if (path == cache.end()) {
+        const QList<quint32> glyphs = musicFont().glyphIndexesForString(QString::fromUcs4(&symbol, 1));
+        // The font was loaded large so that its outline is precise. One em is four staff spaces.
+        const double scale = 4 / musicFont().pixelSize();
+        const QPainterPath outline = glyphs.isEmpty() ? QPainterPath() : musicFont().pathForGlyph(glyphs.front());
+        path = cache.insert(symbol, QTransform::fromScale(scale, scale).map(outline));
+    }
+    painter.fillPath(path->translated(at), painter.brush());
+}
+
+} // namespace
+
+void loadMusicFont()
+{
+    if (!musicFont().isValid())
+        musicFont() = QRawFont(QStringLiteral(":/resources/fonts/Bravura.otf"), 1000, QFont::PreferNoHinting);
+    if (!musicFont().isValid())
+        qFatal("The music font could not be loaded.");
+}
+
+void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& colors)
+{
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(colors.ink);
+
+    for (const Line& l : layout.lines) {
+        painter.setPen(QPen(colors.ink, l.width, Qt::SolidLine, Qt::FlatCap));
+        painter.drawLine(QPointF(l.from.x, l.from.y), QPointF(l.to.x, l.to.y));
+    }
+    painter.setPen(Qt::NoPen);
+    for (const Beam& b : layout.beams) {
+        const double half = b.thickness / 2;
+        const QPointF corners[] = {{b.from.x, b.from.y - half}, {b.to.x, b.to.y - half},
+                                   {b.to.x, b.to.y + half}, {b.from.x, b.from.y + half}};
+        painter.drawConvexPolygon(corners, 4);
+    }
+    for (const Tie& t : layout.ties) {
+        const double width = t.to.x - t.from.x;
+        const double bend = (t.curvesUp ? -1 : 1) * qBound(0.6, width * 0.15, 1.4);
+        const double thickness = (t.curvesUp ? -1 : 1) * 0.25;
+        const auto control = [&](double part, double height) { return QPointF(t.from.x + width * part, t.from.y + height); };
+        QPainterPath path(QPointF(t.from.x, t.from.y));
+        path.cubicTo(control(0.25, bend + thickness), control(0.75, bend + thickness), QPointF(t.to.x, t.to.y));
+        path.cubicTo(control(0.75, bend), control(0.25, bend), QPointF(t.from.x, t.from.y));
+        painter.drawPath(path);
+    }
+    for (const Glyph& g : layout.glyphs)
+        paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y));
+
+    painter.setPen(colors.ink);
+    for (const Label& l : layout.labels) {
+        // Text engines want sizes of several pixels, so draw large and scale down.
+        constexpr double zoom = 20;
+        QFont font = QGuiApplication::font();
+        font.setPixelSize(int(l.size * zoom));
+        painter.save();
+        painter.scale(1 / zoom, 1 / zoom);
+        painter.setFont(font);
+        const QString text = QString::fromStdString(l.text);
+        const double width = l.alignRight ? QFontMetricsF(font).horizontalAdvance(text) : 0;
+        painter.drawText(QPointF(l.at.x * zoom - width, l.at.y * zoom), text);
+        painter.restore();
+    }
+    painter.restore();
+}
+
+} // namespace toccata

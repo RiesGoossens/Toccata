@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.otf binary
+*.sf3 binary
+*.png binary
+pixi.lock linguist-generated=true
+third_party/** linguist-vendored

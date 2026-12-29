@@ -1,0 +1,66 @@
+# Collects the DLLs that Toccata.exe needs, and their licences.
+cmake_policy(SET CMP0207 NEW)
+set(app "${CMAKE_INSTALL_PREFIX}")
+file(TO_CMAKE_PATH "${env_dir}" env_dir)
+
+execute_process(
+    COMMAND "${windeployqt}" --release --qmldir "${qml_dir}" --no-translations
+            --no-system-d3d-compiler --no-opengl-sw "${app}/Toccata.exe"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+# windeployqt copies Qt itself; Qt's own dependencies (ICU, FreeType, ...) come from the environment.
+file(GLOB_RECURSE binaries "${app}/*.dll")
+file(GET_RUNTIME_DEPENDENCIES
+    EXECUTABLES "${app}/Toccata.exe"
+    LIBRARIES ${binaries}
+    RESOLVED_DEPENDENCIES_VAR found
+    UNRESOLVED_DEPENDENCIES_VAR missing
+    CONFLICTING_DEPENDENCIES_PREFIX conflict
+    DIRECTORIES "${env_dir}/Library/bin" "${env_dir}"
+    PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
+    POST_EXCLUDE_REGEXES ".*[/\\\\][Ss]ystem32[/\\\\].*" ".*[/\\\\][Ww]in[Ss]x[Ss][/\\\\].*")
+foreach(dll IN LISTS found conflict_FILENAMES)
+    get_filename_component(name "${dll}" NAME)
+    if(NOT EXISTS "${app}/${name}")
+        find_file(from_env "${name}" PATHS "${env_dir}/Library/bin" "${env_dir}" NO_DEFAULT_PATH NO_CACHE)
+        if(from_env)
+            file(COPY "${from_env}" DESTINATION "${app}")
+        endif()
+        unset(from_env)
+    endif()
+endforeach()
+# The C++ runtime can also be on the build machine's System32; ship it, users may not have it.
+foreach(name vcruntime140.dll vcruntime140_1.dll msvcp140.dll msvcp140_1.dll msvcp140_2.dll)
+    if(EXISTS "${env_dir}/${name}")
+        file(COPY "${env_dir}/${name}" DESTINATION "${app}")
+    endif()
+endforeach()
+if(missing)
+    message(WARNING "Not found: ${missing}")
+endif()
+
+# Copy the licences of every package that a shipped DLL came from.
+file(GLOB shipped RELATIVE "${app}" "${app}/*.dll")
+file(GLOB packages "${env_dir}/conda-meta/*.json")
+foreach(package IN LISTS packages)
+    file(READ "${package}" json)
+    set(used FALSE)
+    foreach(dll IN LISTS shipped)
+        string(FIND "${json}" "/${dll}\"" in_library)
+        string(FIND "${json}" "\"${dll}\"" in_root)
+        if(in_library GREATER -1 OR in_root GREATER -1)
+            set(used TRUE)
+            break()
+        endif()
+    endforeach()
+    if(used)
+        string(JSON name GET "${json}" name)
+        string(JSON folder ERROR_VARIABLE error GET "${json}" extracted_package_dir)
+        file(TO_CMAKE_PATH "${folder}" folder)
+        if(EXISTS "${folder}/info/licenses")
+            file(COPY "${folder}/info/licenses/" DESTINATION "${app}/licenses/${name}")
+        else()
+            message(WARNING "No licence files found for ${name}")
+        endif()
+    endif()
+endforeach()

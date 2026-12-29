@@ -1,0 +1,23 @@
+#pragma once
+#include "app/controller.h"
+
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+
+namespace toccata {
+
+// The main window with everything behind it.
+class Window {
+public:
+    explicit Window(bool silent);
+
+    Controller& controller() { return m_controller; }
+    QQuickWindow* window() const { return m_window; }
+
+private:
+    Controller m_controller;
+    QQmlApplicationEngine m_engine; // after the controller, because QML uses it until the end
+    QQuickWindow* m_window = nullptr;
+};
+
+} // namespace toccata
