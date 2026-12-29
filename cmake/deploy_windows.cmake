@@ -3,8 +3,8 @@ cmake_policy(SET CMP0207 NEW)
 set(app "${CMAKE_INSTALL_PREFIX}")
 
 execute_process(
-    COMMAND "${windeployqt}" --release --qmldir "${qml_dir}" --no-translations
-            --no-system-d3d-compiler --no-opengl-sw "${app}/Toccata.exe"
+    COMMAND "${windeployqt}" --release
+            --qtpaths "${env_dir}/Library/bin/qtpaths6.exe" --qmldir "${qml_dir}" --no-translations --no-system-d3d-compiler --no-opengl-sw "${app}/Toccata.exe"
     COMMAND_ERROR_IS_FATAL ANY)
 
 # windeployqt copies Qt itself; Qt's own dependencies (ICU, FreeType, ...) come from the environment.
@@ -30,9 +30,12 @@ foreach(dll IN LISTS found conflict_FILENAMES)
 endforeach()
 # The C++ runtime can also be on the build machine's System32; ship it, users may not have it.
 foreach(name vcruntime140.dll vcruntime140_1.dll msvcp140.dll msvcp140_1.dll msvcp140_2.dll)
-    if(EXISTS "${env_dir}/${name}")
-        file(COPY "${env_dir}/${name}" DESTINATION "${app}")
+    find_file(runtime "${name}" PATHS "${env_dir}/Library/bin" "${env_dir}" NO_DEFAULT_PATH NO_CACHE)
+    if(NOT runtime)
+        message(FATAL_ERROR "${name} was not found.")
     endif()
+    file(COPY "${runtime}" DESTINATION "${app}")
+    unset(runtime)
 endforeach()
 if(missing)
     message(WARNING "Not found: ${missing}")
@@ -63,3 +66,5 @@ foreach(package IN LISTS packages)
         endif()
     endif()
 endforeach()
+list(JOIN shipped " " shipped)
+message(STATUS "DLLs next to the app: ${shipped}")
