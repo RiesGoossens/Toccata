@@ -1,0 +1,76 @@
+# Toccata: milestone plan
+
+| | Milestone | State |
+|---|---|---|
+| 1 | First melody: write, repeat, send, transpose, play | Done |
+| 2 | Safe to use: saving, recovery, instruments, signatures, mouse | Done |
+| 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
+| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Waits for your go-ahead |
+| 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
+| 6 | **Interface redesign** (new, below) | Not started, not a priority |
+| 7 | **Later list** (was 6): linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+
+Each milestone starts only after your go-ahead.
+
+# Milestone 6: interface redesign
+
+Source: [`design/DESIGN.md`](design/DESIGN.md) and the seven mockups next to it, written against commit f26ca22. Layout and style come from the mockups; behaviour stays as it is in the app.
+
+## Why after milestone 5
+
+- **Page view needs real pages.** The score now wraps to the window width. Milestone 5 has to build pages anyway for PDF and printing, so page view can reuse them.
+- **The menus need contents.** Most of what belongs in Add and Format arrives in milestone 4.
+- **"Print stays black on white"** can only be tested once printing exists.
+
+Until then, milestones 4 and 5 add their commands to the action catalogue as usual. The menus and toolbars can then be built from it.
+
+## Order of work
+
+1. **Theme.** Dark becomes a third palette in `Theme.qml`. View > Theme offers Light, Dark and Follow Windows, and score paper can be white or dark. High contrast stays a separate switch that overrides the theme. New colours: desk, toolbar and score paper, separate from the interface's own background.
+2. **Logo.** Redrawn as a vector from the mockup, in the three given colours. Used for the Windows app icon, title bar and start screen.
+3. **Window layout.** The normal Windows title bar, a menu bar, a file and playback toolbar, a note toolbar, pages on a grey desk, and a status bar with a line in the mode colour. The full set of key hints stays and wraps to a second line.
+4. **Floating Keypad.** Replaces the docked panel, with the same keys, pages, labels, highlighting, screen reader names and `F2`. It can be dragged and closed, remembers its position, scales with the interface and never takes keyboard focus.
+5. **Restyling.** Start screen as in the mockup; palette and key settings loosely after theirs.
+
+## How it fits the code
+
+- Menus, toolbars and tooltips use the action catalogue and the user's own keys, so a changed key shows everywhere.
+- `Theme.qml` holds all colours, and `Appearance` remembers theme, paper and Keypad position.
+- `ScoreView` already takes its colours from outside. Print and PDF will always use black on white.
+- The Keypad becomes its own window that refuses focus. If its remembered position is on a screen that is no longer there, it moves back into view.
+
+## Points to watch
+
+- **`Alt` opens menus** (`Alt+F`), but `Alt+Up`/`Alt+Down` change staff and `Alt+1` to `Alt+4` are proposed for voices. Pressing and releasing `Alt` after those must not open the menu bar.
+- **Toolbars must not take focus** from the score when clicked. Every button also has a menu item, so nothing depends on reaching a toolbar by keyboard.
+- **A window without focus** may be read differently by screen readers. This needs a check with Narrator.
+- **Font:** the mockups seem to use Inter. I would keep the system font unless you want Inter added, after a licence check.
+- **The mockups show some actions that don't exist yet**, such as "Transpose to key" and "Concert pitch". Those belong to milestone 4. I treat them as examples.
+
+## Checks
+
+- Every menu item, theme choice and the Keypad by keyboard alone, and by mouse.
+- Typing notes still reaches the score after dragging, clicking and closing the Keypad.
+- Text contrast in all palettes: at least 4.5 to 1, and 7 to 1 in high contrast.
+- Interface at 100% and 200%, and in a narrow window: nothing cut off.
+- PDF output is the same in every theme.
+- All earlier tests on Linux and Windows, plus screenshots next to the mockups.
+
+## Not approved: ask before building
+
+- **Score tabs.** The app holds one score at a time, so this affects saving, recovery and closing too. It is the largest item in the design.
+- **Rewind button.** Small, but a new command.
+- **"Page view" selector.** Only useful if you want to keep today's continuous view as a choice.
+- **Menu items that need new features**, and a "Change its key" shortcut (`Ctrl+Enter`) in the palette.
+- **Instrument names under recent files.** The app shows the folder now.
+- **Table layout for key settings** with a column per mode, as in the mockup. The app now groups by mode.
+
+Two points from this list in `DESIGN.md` are already settled:
+- **Number keys for recent files** exist since milestone 2. They stay unless you want them removed.
+- **The cursor follows the mode colour** already.
+
+## Questions for when it starts
+
+1. Should page view replace the continuous view, or be a choice next to it?
+2. Should Dark start with dark or white score paper? Default: dark, as in the mockups.
+3. Should new installations follow Windows or start in Light? Default: follow Windows.
