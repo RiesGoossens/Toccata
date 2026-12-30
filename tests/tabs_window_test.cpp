@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <catch2/generators/catch_generators.hpp>
 
 using namespace toccata;
 
@@ -267,6 +268,9 @@ TEST_CASE("Many tabs, and where each score was", "[tabs]")
     QQuickWindow* window = app.window.window();
     auto* view = window->findChild<ScoreView*>();
     REQUIRE(view);
+    // In a narrower window the bar at the bottom has more lines, and their number changes along the way.
+    window->resize(GENERATE(820, 1200), 800);
+    QTest::qWait(60);
     for (int i = 0; i < 6; ++i)
         app.keys.press(Qt::Key_Equal, Qt::ControlModifier);
     app.keys.type("g");

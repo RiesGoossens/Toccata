@@ -63,6 +63,7 @@ protected:
 
 private:
     void refresh();
+    void moveTo(QPointF corner);
     void updateLayout();
     void updatePlayMarker();
     double pixelsPerMm() const;
@@ -87,8 +88,17 @@ private:
     std::optional<Score> m_laidOut; // what the book shows, and how
     PrintScreen::Format m_format;
     QPointF m_scroll; // in pixels
+    // Where the view was when the cursor last moved or the user scrolled. The bar at the bottom changes
+    // height all the time; the view gives way to it, but comes back to this place.
+    QPointF m_placed;
+    struct Shown {
+        int staff = -1;
+        Moment cursor;
+        std::optional<Score> score;
+        double zoom = 0;
+    } m_shown;
     int m_scoreId = 0;
-    std::map<int, QPointF> m_scrolls; // where the other open scores were
+    std::map<int, QPointF> m_others; // the same for the other open scores
     QRectF m_playMarker;
     QTimer m_playTimer;
     std::optional<QPointF> m_pointer; // while the mouse is in use over the score

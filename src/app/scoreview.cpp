@@ -115,27 +115,42 @@ void ScoreView::refresh()
 {
     if (!m_controller || width() <= 0 || height() <= 0)
         return;
+    const Document& doc = m_controller->editor().doc;
     if (const int id = m_controller->scoreId(); id != m_scoreId) {
-        std::erase_if(m_scrolls, [this](const auto& other) { return !m_controller->isOpen(other.first); });
-        m_scrolls[m_scoreId] = m_scroll;
-        const auto known = m_scrolls.find(id);
-        m_scroll = known == m_scrolls.end() ? QPointF() : known->second;
+        std::erase_if(m_others, [this](const auto& other) { return !m_controller->isOpen(other.first); });
+        m_others[m_scoreId] = m_placed;
+        const auto known = m_others.find(id);
+        m_placed = known == m_others.end() ? QPointF() : known->second;
+        m_shown = {doc.staff, doc.cursor, doc.score, m_controller->view().zoom()}; // it did not move
         m_scoreId = id;
     }
     updateLayout();
-    const Document& doc = m_controller->editor().doc;
     if (m_controller->playing()) {
         if (!m_playTimer.isActive())
             m_playTimer.start();
     } else {
         m_playTimer.stop();
+        const double zoom = m_controller->view().zoom();
+        const bool moved = !(m_shown.score && m_shown.score->isSameVersion(doc.score) && m_shown.staff == doc.staff
+                             && m_shown.cursor == doc.cursor && m_shown.zoom == zoom);
+        m_scroll = moved ? m_scroll : m_placed;
         showPlace(layout().systemOf(std::min(doc.cursor.bar, doc.score.barCount() - 1)), doc.staff, layout().xAt(doc.cursor));
+        if (moved) {
+            m_placed = m_scroll;
+            m_shown = {doc.staff, doc.cursor, doc.score, zoom};
+        }
     }
     updatePlayMarker();
     update();
 }
 
 void ScoreView::scrollTo(QPointF corner)
+{
+    moveTo(corner);
+    m_placed = m_scroll;
+}
+
+void ScoreView::moveTo(QPointF corner)
 {
     const QSizeF all = content();
     const QPointF to(std::round(std::clamp(corner.x(), 0.0, std::max(0.0, all.width() - width()))),
@@ -174,7 +189,7 @@ void ScoreView::showPlace(int index, int staff, double x)
     const double at = pageStart(page).x() + x * space() + m_scroll.x();
     // Near the start of a line, the clef and the names come into view too.
     const double left = at - sheet < width() * 0.8 ? sheet : at - 8 * space();
-    scrollTo({fit(m_scroll.x(), left, at + 8 * space(), width()), top});
+    moveTo({fit(m_scroll.x(), left, at + 8 * space(), width()), top});
 }
 
 void ScoreView::updatePlayMarker()
@@ -185,6 +200,7 @@ void ScoreView::updatePlayMarker()
         const int system = layout().systemOf(at.bar);
         const double x = layout().xAt(at);
         showPlace(system, m_controller->editor().doc.staff, x);
+        m_placed = m_scroll;
         const System& s = layout().systems[size_t(system)];
         const QPointF top = toItem({x, s.top}) - QPointF(0, 1.5 * space());
         marker = QRectF(top, QSizeF(0.25, s.bottom - s.top + 3) * space());
