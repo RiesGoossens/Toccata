@@ -44,6 +44,11 @@ jobs:
         shell: pwsh
         run: |
           Get-Printer | Format-Table Name, DriverName
+          $env:TOCCATA_SCREENSHOTS = $env:RUNNER_TEMP
+          $env:TOCCATA_AUDIO = "null"
+          $env:QT_QPA_PLATFORM = "windows"
+          Remove-Item "$env:RUNNER_TEMP/printed.pdf"
+          pixi run --skip-deps build/toccata_e2e.exe "[exchange]"
           $bytes = [IO.File]::ReadAllBytes("$env:RUNNER_TEMP/printed.pdf")
           "PRINTED " + [Convert]::ToBase64String($bytes)
       - run: pixi run package
