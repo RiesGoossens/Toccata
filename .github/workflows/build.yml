@@ -62,3 +62,23 @@ jobs:
           name: Toccata-${{ steps.version.outputs.number }}-Windows
           path: ${{ runner.temp }}/Toccata
           if-no-files-found: error
+
+  # A version that was merged into main gets a tag, such as v0.5.0. A tag that exists is never moved.
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'RiesGoossens/Toccata'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^project\(Toccata VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)
+          if [ -z "$version" ]; then echo "No version found."; exit 1; fi
+          found=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$found" ]; then echo "v$version exists already."; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"

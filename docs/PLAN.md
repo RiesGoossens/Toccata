@@ -5,7 +5,7 @@
 | 1 | First melody: write, repeat, send, transpose, play | Done |
 | 2 | Safe to use: saving, recovery, instruments, signatures, mouse | Done |
 | 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
-| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 |
+| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 (fed885c) |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
 | 6 | **Interface redesign** (new, below) | Not started, not a priority |
 | 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
@@ -20,7 +20,7 @@ Each milestone starts only after your go-ahead.
 3. A finished version gets one pull request: what is new, test results, screenshots, and what only you can check.
 4. You try it. Fixes go to the same branch.
 5. You merge, so `main` always holds the newest version you approved.
-6. The merged version gets a tag, such as `v0.5.0`. This makes no GitHub release before 1.0.
+6. GitHub then tests `main` once more and gives it a tag, such as `v0.5.0`. This makes no GitHub release before 1.0.
 
 # Version 1.0: installer and releases
 

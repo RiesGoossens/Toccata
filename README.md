@@ -148,7 +148,7 @@ one. Undo simply goes back to the earlier score.
 
 `main` holds the newest approved version. Work on the next one happens on a branch of its own, such as `version/0.5.0`:
 a milestone raises the middle number, fixes raise the last one. Each push is tested on Linux and Windows and gives a
-Windows download to try. When a version is finished, it goes into `main` through one pull request and gets a tag such as
+Windows download to try. When a version is finished, it goes into `main` through one pull request, and GitHub gives it a tag such as
 `v0.5.0`. An installer and official releases come with 1.0; see the [plan](docs/PLAN.md).
 
 ## Licence
