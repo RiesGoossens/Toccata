@@ -130,10 +130,6 @@ TEST_CASE("Printing and PDF files by keyboard alone", "[exchange]")
     CHECK(app.c().message().startsWith("Sent to"));
     // Windows finishes the file in the background.
     CHECK(QTest::qWaitFor([&] { return contentOf(options.printToFile).size() > 1000; }, 20000));
-    if (const QString pictures = qEnvironmentVariable("TOCCATA_SCREENSHOTS"); !pictures.isEmpty()) {
-        QFile::remove(pictures + QStringLiteral("/printed.pdf"));
-        QFile::copy(options.printToFile, pictures + QStringLiteral("/printed.pdf"));
-    }
 
     app.keys.press(Qt::Key_Escape);
     CHECK(app.c().overlay() == Controller::NoOverlay);
