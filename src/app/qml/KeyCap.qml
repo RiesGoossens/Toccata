@@ -32,7 +32,11 @@ Rectangle {
             metrics.font // follows the size
             return metrics.tightBoundingRect(/^[^A-Za-z0-9.,]$/.test(cap.text) ? cap.text : "H")
         }
-        x: (cap.width - implicitWidth) / 2
+        readonly property rect wide: {
+            metrics.font
+            return metrics.tightBoundingRect(cap.text)
+        }
+        x: Math.round((cap.width - wide.width) / 2 - wide.x)
         y: Math.round(cap.height / 2 - ink.height / 2 - ink.y - baselineOffset)
         text: cap.text
         color: Theme.ink

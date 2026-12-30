@@ -220,7 +220,16 @@ TEST_CASE("The toolbars work with the mouse and leave the keyboard to the score"
     QTest::qWait(60);
     click(window, QStringLiteral("Zoom in"));
     CHECK(app.c().view().zoom() == 1.1);
-    click(window, QStringLiteral("Search"));
+    QQuickItem* search = nullptr; // a narrow window shows only its icon and key
+    const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String("searchButton"))
+            search = item;
+        for (QQuickItem* child : item->childItems())
+            look(child);
+    };
+    look(window->contentItem());
+    REQUIRE(search);
+    QTest::mouseClick(window, Qt::LeftButton, {}, search->mapToScene({search->width() / 2, search->height() / 2}).toPoint());
     CHECK(app.c().overlay() == Controller::PaletteOverlay);
 }
 
