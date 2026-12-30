@@ -12,7 +12,15 @@ Rectangle {
     required property rect room // of the score
     required property rect away // what it should not cover: the cursor
     property bool shown: false
-    property bool low: false
+
+    // At the top, or at the bottom if it would cover the cursor there. Where both are too small, it
+    // takes the larger one and its keys scroll.
+    readonly property real margin: Theme.px(12)
+    readonly property real full: title.y + title.height + margin + grid.rows * Theme.px(28) + Theme.px(14)
+    readonly property bool beside: away.x > x + width || away.x + away.width < x
+    readonly property real above: beside ? room.height - 2 * margin : away.y - room.y - 1.5 * margin
+    readonly property real below: room.y + room.height - away.y - away.height - 1.5 * margin
+    readonly property bool low: above < full && below > above
     readonly property var keys: shown ? app.hints : []
     readonly property int columns: Math.max(1, Math.min(4, Math.ceil(keys.length / 6), Math.floor((room.width - Theme.px(80)) / column)))
     readonly property real column: Theme.px(176)
@@ -24,19 +32,14 @@ Rectangle {
         else
             wait.stop()
     }
-    Timer { id: wait; interval: 250; onTriggered: guide.show() }
-    function show() {
-        shown = wanted
-        const top = room.y + Theme.px(12)
-        low = away.y < top + height && away.y + away.height > top && away.x < x + width && away.x + away.width > x
-    }
+    Timer { id: wait; interval: 250; onTriggered: guide.shown = guide.wanted }
 
     objectName: "guide"
     visible: shown && wanted
     x: Math.round(room.x + (room.width - width) / 2)
-    y: Math.round(low ? room.y + room.height - height - Theme.px(12) : room.y + Theme.px(12))
+    y: Math.round(low ? room.y + room.height - height - margin : room.y + margin)
     width: columns * column + Theme.px(32)
-    height: Math.min(room.height - Theme.px(24), title.height + grid.implicitHeight + Theme.px(42))
+    height: Math.floor(Math.min(full, room.height - 2 * margin, Math.max(Theme.px(110), low ? below : above)))
     radius: Theme.px(12)
     color: Theme.card
     border.color: Theme.edge

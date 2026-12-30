@@ -248,7 +248,10 @@ TEST_CASE("The bottom of the window tells what your keys did, and the next keys 
     // It stays away from the note, at the top of the page as well as further down.
     const auto awayFromCursor = [&] {
         const ScoreView* view = scoreOf(app);
-        return !guide->mapRectToScene(guide->boundingRect()).intersects(view->mapRectToScene(view->cursorArea()));
+        const QRectF card = guide->mapRectToScene(guide->boundingRect());
+        const QRectF cursor = view->mapRectToScene(view->cursorArea());
+        UNSCOPED_INFO("card " << card.y() << " to " << card.bottom() << ", cursor " << cursor.y() << " to " << cursor.bottom());
+        return !card.intersects(cursor);
     };
     app.keys.type(";");
     REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
@@ -272,6 +275,17 @@ TEST_CASE("The bottom of the window tells what your keys did, and the next keys 
     save(window, "63-repeats-dark.png");
     app.keys.press(Qt::Key_Escape);
 
+    // In a small window it has less room, and its keys scroll.
+    window->resize(800, 600);
+    QTest::qWait(60);
+    app.keys.type(";");
+    REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
+    CHECK(awayFromCursor());
+    save(window, "65-markings-small.png");
+    app.keys.press(Qt::Key_Escape);
+    window->resize(1200, 800);
+    QTest::qWait(60);
+
     // Without the keys on the buttons, the toolbars are lower.
     const double height = scoreOf(app)->height();
     app.window.controller().viewPointer()->setButtonKeys(false);
@@ -283,6 +297,10 @@ TEST_CASE("The bottom of the window tells what your keys did, and the next keys 
 
 TEST_CASE("The text on a key is in its middle", "[redesign]")
 {
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() != QLatin1String("windows"))
+        SKIP("without a real display there are no fonts on Windows, only empty boxes");
+#endif
     QTemporaryDir folder;
     App app(folder);
     QQuickWindow* window = app.window.window();
