@@ -152,7 +152,7 @@ QString Controller::question() const
 QPoint Controller::keypadPlace(const QSize& size, const QRect& window) const
 {
     constexpr int gap = 24;
-    constexpr int statusBar = 90;
+    constexpr int statusBar = 120;
     QPoint place = window.bottomRight() - QPoint(size.width() + gap, size.height() + statusBar);
     const QScreen* screen = QGuiApplication::screenAt(window.center());
     if (const auto left = m_view.keypadPlace()) {

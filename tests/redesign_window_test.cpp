@@ -60,7 +60,7 @@ TEST_CASE("The menu bar works by keyboard alone", "[redesign]")
     save(window, "30-menu.png");
     REQUIRE(shows(window, "Theme"));
     // Down past zooming to "Theme", into its menu, and down to "Dark".
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 3; ++i) // the first item is chosen already
         app.keys.press(Qt::Key_Down);
     app.keys.press(Qt::Key_Right);
     QTest::qWait(60);
@@ -91,6 +91,16 @@ TEST_CASE("The menu bar works by keyboard alone", "[redesign]")
     app.keys.press(Qt::Key_Escape);
     QTest::qWait(60);
     CHECK_FALSE(shows(window, "Select everything"));
+    // Up from the first item goes to the last, and down from there to the first.
+    tapAlt(window);
+    app.keys.press(Qt::Key_Up);
+    QTest::qWait(60);
+    REQUIRE(shows(window, "New score"));
+    CHECK(itemWithText(window->contentItem(), QStringLiteral("Print or save as PDF"))->property("highlighted").toBool());
+    app.keys.press(Qt::Key_Down);
+    CHECK(itemWithText(window->contentItem(), QStringLiteral("New score"))->property("highlighted").toBool());
+    app.keys.press(Qt::Key_Escape);
+    QTest::qWait(60);
     app.keys.press(Qt::Key_F10);
     QTest::qWait(60);
     CHECK(shows(window, "New score"));

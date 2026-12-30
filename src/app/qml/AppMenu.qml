@@ -11,7 +11,14 @@ Menu {
 
     property list<QtObject> entries
 
-    Component { id: entryMaker; MenuEntry { app: menu.app } }
+    Component {
+        id: entryMaker
+        MenuEntry {
+            app: menu.app
+            Keys.onUpPressed: menu.step(menu.currentIndex, -1)
+            Keys.onDownPressed: menu.step(menu.currentIndex, 1)
+        }
+    }
     Component { id: lineMaker; MenuSeparator { padding: Theme.px(4); contentItem: Rectangle { implicitHeight: 1; color: Theme.edge } } }
 
     Component.onCompleted: {
@@ -27,6 +34,20 @@ Menu {
             }
         }
     }
+    // The next item that can be chosen from a place on, around the ends. Without this, going up from the
+    // first item would close the menu.
+    function step(from, by) {
+        for (let i = 1; i <= count; ++i) {
+            const next = (from + by * i + count * i) % count
+            const item = itemAt(next)
+            if (item instanceof MenuItem && item.enabled) {
+                currentIndex = next
+                return
+            }
+        }
+    }
+    onOpened: if (currentIndex < 0) step(-1, 1)
+
     onAboutToShow: {
         app.menuOpen = true
         for (const entry of entries)
@@ -45,6 +66,8 @@ Menu {
     // For a menu inside this one.
     delegate: MenuItem {
         id: opener
+        Keys.onUpPressed: menu.step(menu.currentIndex, -1)
+        Keys.onDownPressed: menu.step(menu.currentIndex, 1)
         implicitWidth: Theme.px(330)
         implicitHeight: Theme.px(28)
         padding: 0
