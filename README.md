@@ -34,7 +34,9 @@ The bar at the bottom of the window shows which keys you can press next. You can
 
 `F1` shows every key, and saves the list as a PDF to print. `Ctrl+K` finds any command by name and runs it.
 
-**Change keys** with `Ctrl+,`: choose an action, press `Enter`, press the new key, press `Enter`. Toccata tells you
+**Preferences** are under `Ctrl+,`: the theme, score paper, size of the interface and more.
+
+**Change keys** with `Ctrl+F1`: choose an action, press `Enter`, press the new key, press `Enter`. Toccata tells you
 when a key is already used. You can start from keys that resemble MuseScore's or Sibelius's (there `Ctrl+Shift+P`
 finds commands, because `Ctrl+K` is taken), reset one action or all, and export your keys to another computer.
 
@@ -44,7 +46,8 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 |---|---|
 | `Space` / `Ctrl+Home` | Play or stop / go to the start |
 | `Alt` or `F10` | Open the menu bar; `Alt+F`, `Alt+E` and so on open one menu |
-| `Ctrl+K` / `F1` / `Ctrl+,` | Find a command / show all keys / change keys |
+| `Ctrl+K` / `F1` / `Ctrl+F1` | Find a command / show all keys / change keys |
+| `Ctrl+,` | Preferences |
 | `F2` | Show or hide the Keypad |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in, out, back to normal |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |

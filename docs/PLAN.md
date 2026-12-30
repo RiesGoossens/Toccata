@@ -87,7 +87,14 @@ Until then, milestones 4 and 5 add their commands to the action catalogue as usu
 - Page view replaces the continuous view, so there is no selector.
 - The rewind button is in 0.6.0.
 - Score tabs are not in 0.6.0. You like the idea, so they are on the later list.
-- New installations follow Windows, and Dark starts with dark score paper (the defaults below).
+- New installations follow Windows (the default below).
+
+After trying 0.6.0 you also decided:
+
+- Dark keeps white score paper, with a setting for dark paper.
+- A Preferences window, opened from the top menu, holds all settings, now and later.
+- Every pop-up is a real window in the style of Windows 11.
+- The menu bar sits inside the title bar. This replaces the normal Windows title bar in part 3 above.
 
 ## Not approved: ask before building
 
