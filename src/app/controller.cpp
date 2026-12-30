@@ -15,6 +15,7 @@
 #include <QQuickWindow>
 #include <QVariantMap>
 #include <algorithm>
+#include <utility>
 
 namespace toccata {
 namespace {

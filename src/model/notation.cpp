@@ -4,6 +4,7 @@
 #include "model/instruments.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <sstream>
 #include <utility>

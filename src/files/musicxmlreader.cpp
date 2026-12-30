@@ -11,6 +11,7 @@
 #include <map>
 #include <pugixml.hpp>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace toccata {
