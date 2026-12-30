@@ -4,9 +4,8 @@ if(NOT WIN32)
 endif()
 
 install(TARGETS Toccata RUNTIME DESTINATION .)
-install(FILES
-    THIRD_PARTY.md third_party/LGPL-3.0.txt third_party/GPL-3.0.txt
-    DESTINATION licenses)
+install(FILES LICENSE DESTINATION . RENAME LICENSE.txt)
+install(FILES THIRD_PARTY.md third_party/LGPL-3.0.txt DESTINATION licenses)
 install(FILES third_party/tsf/LICENSE DESTINATION licenses/TinySoundFont)
 install(FILES third_party/miniaudio/LICENSE DESTINATION licenses/miniaudio)
 install(FILES resources/fonts/Bravura-OFL.txt DESTINATION licenses/Bravura)

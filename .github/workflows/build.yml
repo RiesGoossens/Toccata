@@ -1,7 +1,9 @@
 name: Build
 
+# Pushes to a branch are built once. Pull requests are built only when they come from a copy of the repository.
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +16,7 @@ concurrency:
 
 jobs:
   linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -24,6 +27,7 @@ jobs:
       - run: pixi run test
 
   windows:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -35,6 +39,13 @@ jobs:
           cache: false
       - run: pixi run test
       - run: pixi run package
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/Toccata/LICENSE.txt)) { throw "The licence is missing from the download." }
+          if ((Get-Content CMakeLists.txt -Raw) -notmatch 'project\(Toccata VERSION ([0-9.]+)') { throw "No version found." }
+          "number=$($Matches[1])" >> $env:GITHUB_OUTPUT
       # Start the app the way a user would: from another folder, without the build tools on the path.
       - name: Start the packaged app
         shell: pwsh
@@ -48,6 +59,6 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "The app failed with exit code $($app.ExitCode)." }
       - uses: actions/upload-artifact@v7
         with:
-          name: Toccata-Windows
+          name: Toccata-${{ steps.version.outputs.number }}-Windows
           path: ${{ runner.temp }}/Toccata
           if-no-files-found: error

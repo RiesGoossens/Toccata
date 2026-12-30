@@ -8,9 +8,31 @@
 | 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
 | 6 | **Interface redesign** (new, below) | Not started, not a priority |
+| 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
 | 7 | **Later list** (was 6): linked parts, pickup bars, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
+
+# How versions work
+
+1. Each version has its own branch from `main`, such as `version/0.5.0`. A milestone raises the middle number, fixes raise the last one.
+2. Every push there is built and tested on Linux and Windows, and gives a zip to try.
+3. A finished version gets one pull request: what is new, test results, screenshots, and what only you can check.
+4. You try it. Fixes go to the same branch.
+5. You merge, so `main` always holds the newest version you approved.
+6. The merged version gets a tag, such as `v0.5.0`. This makes no GitHub release before 1.0.
+
+# Version 1.0: installer and releases
+
+I suggest this after milestone 6, because the app's icon comes from the redesign.
+
+- **`Toccata-1.0.0-Setup.exe`**, made with Inno Setup: free, and already on GitHub's Windows machines. It packs the same folder as the zip.
+- Installs for the current user, so no administrator password is needed. Start menu entry, optional desktop icon, uninstaller.
+- Double-clicking a `.toccata` file opens it. The app already accepts a file when it starts.
+- A newer version installs over the old one. Updating and uninstalling leave scores, settings and recovery copies alone.
+- **Releases:** a version tag builds everything and prepares a draft release with the installer, the zip and release notes. You press Publish.
+- **Check in the build:** install silently, start the app, install over it, uninstall, and confirm that settings are still there.
+- **Windows warning:** an unsigned installer shows "unknown publisher". SignPath offers free signing to open-source projects that qualify, so look into that first. Paid certificates are the alternative.
 
 # Milestone 6: interface redesign
 

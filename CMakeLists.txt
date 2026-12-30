@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 0.4.0 LANGUAGES C CXX)
+project(Toccata VERSION 0.4.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,7 +72,7 @@ qt_add_resources(toccata_app resources
 
 add_executable(Toccata WIN32 src/app/main.cpp)
 target_link_libraries(Toccata PRIVATE toccata_app)
-target_compile_definitions(Toccata PRIVATE TOCCATA_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(toccata_app PRIVATE TOCCATA_VERSION="${PROJECT_VERSION}")
 add_custom_target(run COMMAND Toccata USES_TERMINAL)
 
 enable_testing()

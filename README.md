@@ -12,7 +12,7 @@ unsaved work the next time you start it.
 ## Try it on Windows
 
 1. Open the newest successful run under [Actions](https://github.com/RiesGoossens/Toccata/actions/workflows/build.yml) (sign in to GitHub first).
-2. Download **Toccata-Windows** at the bottom of the page and unzip it.
+2. Download **Toccata-…-Windows** (with the version number) at the bottom of the page and unzip it.
 3. Run `Toccata.exe`. Windows may warn that the publisher is unknown, because the app is not signed.
 
 ## First melody
@@ -144,4 +144,18 @@ hides differences between systems, and `src/app` is the window. The first five d
 An edit never changes a score in place: it makes a new one that shares every untouched bar with the old
 one. Undo simply goes back to the earlier score.
 
-Third-party software and licences: [THIRD_PARTY.md](THIRD_PARTY.md).
+## Versions
+
+`main` holds the newest approved version. Work on the next one happens on a branch of its own, such as `version/0.5.0`:
+a milestone raises the middle number, fixes raise the last one. Each push is tested on Linux and Windows and gives a
+Windows download to try. When a version is finished, it goes into `main` through one pull request and gets a tag such as
+`v0.5.0`. An installer and official releases come with 1.0; see the [plan](docs/PLAN.md).
+
+## Licence
+
+Copyright © 2026 Ries Goossens
+
+Toccata is free software: you can redistribute it and change it under the terms of the
+[GNU General Public License, version 3](LICENSE). It comes without any warranty.
+
+The software, font and sounds that it contains have their own licences: [THIRD_PARTY.md](THIRD_PARTY.md).
