@@ -5,10 +5,14 @@
 #include "model/instruments.h"
 
 #include <QDir>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QFile>
 #include <QLocale>
 #include <QStandardPaths>
 #include <QKeyEvent>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -145,6 +149,25 @@ QString Controller::question() const
     case PromptKind::None: break;
     }
     return {};
+}
+
+QPoint Controller::keypadPlace(const QSize& size, const QRect& window) const
+{
+    constexpr int gap = 24;
+    constexpr int statusBar = 120;
+    constexpr int titleBar = 32; // its own, above the place that Qt counts from
+    QPoint place = window.bottomRight() - QPoint(size.width() + gap, size.height() + statusBar);
+    const QScreen* screen = QGuiApplication::screenAt(window.center());
+    if (const auto left = m_view.keypadPlace()) {
+        // Its top must show, or it cannot be dragged. Otherwise that screen is gone.
+        if (const QScreen* there = QGuiApplication::screenAt(*left + QPoint(size.width() / 2, gap))) {
+            place = *left;
+            screen = there;
+        }
+    }
+    const QRect room = (screen ? screen : QGuiApplication::primaryScreen())->availableGeometry();
+    return {std::max(room.left(), std::min(place.x(), room.right() + 1 - size.width())),
+            std::max(room.top() + titleBar, std::min(place.y(), room.bottom() + 1 - size.height()))};
 }
 
 bool Controller::handleKey(const QKeyEvent& event)
@@ -609,12 +632,62 @@ bool Controller::worksHere(const std::string& command) const
 {
     if (m_page == ScorePage)
         return true;
-    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "view.size"
-        || command == "view.contrast" || command == "file.open" || (command == "file.new" && m_page == StartPage);
+    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "app.preferences" || command == "view.size"
+        || command == "view.contrast" || command == "view.theme" || command == "view.paper" || command == "file.open" || (command == "file.new" && m_page == StartPage);
+}
+
+void Controller::setFront(QQuickWindow* window)
+{
+    if (m_front == window)
+        return;
+    m_front = window;
+    Q_EMIT frontChanged();
 }
 
 bool Controller::eventFilter(QObject* window, QEvent* event)
 {
+    // A pop-up window takes a moment to get the keyboard. What is typed until then is meant for it.
+    if (m_front && window != m_front
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease || event->type() == QEvent::ShortcutOverride)) {
+        if (eventFilter(m_front, event))
+            return true;
+        event->ignore();
+        QQuickItem* item = m_front->contentItem();
+        while (QQuickItem* inner = item->scopedFocusItem())
+            item = inner;
+        for (; item && !event->isAccepted(); item = item->parentItem())
+            QCoreApplication::sendEvent(item, event);
+        return true;
+    }
+    // Alt alone opens the menu bar, as in other programs. Not after Alt+Up, or Alt+Tab to another window.
+    const bool isAlt = (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+        && static_cast<const QKeyEvent*>(event)->key() == Qt::Key_Alt;
+    if (isAlt && event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<const QKeyEvent*>(event);
+        if (!key->isAutoRepeat())
+            m_altAlone = !m_menuOpen && !key->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier); // an open menu closes
+        return false;
+    }
+    if (isAlt && event->type() == QEvent::KeyRelease) {
+        if (std::exchange(m_altAlone, false) && m_page == ScorePage && m_overlay == NoOverlay && !m_choice && !asking())
+            Q_EMIT menuWanted();
+        return false;
+    }
+    // A key that opens a menu, such as Alt+F, comes only as ShortcutOverride.
+    const bool otherKey = event->type() == QEvent::ShortcutOverride && static_cast<const QKeyEvent*>(event)->key() != Qt::Key_Alt;
+    if (otherKey || event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel
+        || event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate)
+        m_altAlone = false;
+    if (otherKey) {
+        // The menu bar's letters work only while the score is in front, and a key that the user gave to
+        // an action goes before them.
+        const std::string name = keyName(static_cast<const QKeyEvent&>(*event));
+        const bool inFront = m_page == ScorePage && m_overlay == NoOverlay && !m_choice && !asking();
+        if (inFront && (name.empty() || !m_input.bindingFor(name)))
+            return false;
+        event->accept();
+        return true;
+    }
     if (event->type() != QEvent::KeyPress)
         return QObject::eventFilter(window, event);
     const auto& key = static_cast<const QKeyEvent&>(*event);
@@ -714,6 +787,7 @@ void Controller::runCommand(const QString& command)
 void Controller::showPalette() { m_overlay = PaletteOverlay; }
 void Controller::showKeys() { m_overlay = KeysOverlay; }
 void Controller::showCheatSheet() { m_overlay = CheatSheetOverlay; }
+void Controller::showPreferences() { m_overlay = PreferencesOverlay; }
 
 void Controller::toggleKeypad()
 {
@@ -733,29 +807,36 @@ void Controller::turnKeypad(int)
 void Controller::zoom(int by) { notify(tr("Zoom %1%").arg(m_view.changeZoom(by))); }
 void Controller::resizeInterface(int by) { notify(tr("Size of the interface: %1%").arg(m_view.changeSize(by))); }
 
+void Controller::chooseTheme(const std::string& name)
+{
+    m_view.setTheme(name == "light" ? Appearance::Light : name == "dark" ? Appearance::Dark : Appearance::System);
+    notify((m_view.theme() == Appearance::Light      ? tr("The theme is light.")
+                : m_view.theme() == Appearance::Dark ? tr("The theme is dark.")
+                                                     : tr("The theme follows Windows."))
+           + (m_view.highContrast() ? tr(" High contrast hides it until you turn that off.") : QString()));
+}
+
+void Controller::togglePaper()
+{
+    if (m_view.highContrast() || !m_view.dark()) {
+        notify(tr("Only the dark theme has a choice of paper."), true);
+        return;
+    }
+    m_view.setWhitePaper(m_view.darkPaper());
+    notify(m_view.darkPaper() ? tr("The score has dark paper.") : tr("The score has white paper."));
+}
+
+void Controller::moveKeypad()
+{
+    if (!m_view.keypad())
+        m_view.setKeypad(true);
+    Q_EMIT keypadCornerWanted();
+}
+
 void Controller::toggleContrast()
 {
     m_view.setHighContrast(!m_view.highContrast());
     notify(m_view.highContrast() ? tr("High contrast is on.") : tr("High contrast is off."));
-}
-
-QVariantList Controller::menu() const
-{
-    static const std::pair<const char*, Args> items[] = {
-        {"file.new", {}}, {"file.open", {}}, {"file.save", {}}, {"file.saveAs", {}}, {"file.print", {}},
-        {"file.export", {}}, {"title.set", {}}, {"composer.set", {}}, {"app.palette", {}},
-        {"instrument.add", {}}, {"instrument.remove", {}}, {"tempo.set", {}}, {"view.concertPitch", {}},
-        {"app.cheatSheet", {}}, {"app.keys", {}}, {"app.keypad", {}}, {"view.zoom", {{"by", "1"}}}, {"view.zoom", {{"by", "-1"}}},
-        {"view.size", {{"by", "1"}}}, {"view.size", {{"by", "-1"}}}, {"view.contrast", {}}};
-    QVariantList out;
-    for (const auto& [command, args] : items) {
-        const int action = findAction("any", command, args);
-        out.append(QVariantMap{{QStringLiteral("action"), action},
-                               {QStringLiteral("command"), QString::fromLatin1(command)},
-                               {QStringLiteral("title"), QString::fromStdString(allActions()[size_t(action)].title)},
-                               {QStringLiteral("keys"), keyFor(command, args)}});
-    }
-    return out;
 }
 
 QVariantList Controller::keypad() const
@@ -770,13 +851,6 @@ QVariantList Controller::keypad() const
                                    {"Num8", 1, 1, 1, 1}, {"Num9", 1, 2, 1, 1}, {"Num+", 1, 3, 2, 1}, {"Num4", 2, 0, 1, 1},
                                    {"Num5", 2, 1, 1, 1}, {"Num6", 2, 2, 1, 1}, {"Num1", 3, 0, 1, 1}, {"Num2", 3, 1, 1, 1},
                                    {"Num3", 3, 2, 1, 1}, {"NumEnter", 3, 3, 2, 1}, {"Num0", 4, 0, 1, 2}, {"Num.", 4, 2, 1, 1}};
-    static const std::map<std::string, std::pair<int, NoteValue>> values = {
-        {"whole", {0xE1D2, NoteValue::Whole}},   {"half", {0xE1D3, NoteValue::Half}},
-        {"quarter", {0xE1D5, NoteValue::Quarter}}, {"eighth", {0xE1D7, NoteValue::Eighth}},
-        {"sixteenth", {0xE1D9, NoteValue::Sixteenth}}, {"thirtysecond", {0xE1DB, NoteValue::ThirtySecond}}};
-    const Event* event = writing() ? nullptr : m_editor.currentEvent();
-    const Note* note = event && !event->isRest() ? &event->notes.front() : nullptr;
-
     QVariantList out;
     for (const Place& place : places) {
         int symbol = 0;
@@ -795,23 +869,9 @@ QVariantList Controller::keypad() const
                     break;
                 }
             }
-            if (c == "input.duration" || c == "note.duration") {
-                const auto& [glyph, value] = values.at(action.args.text("value"));
-                symbol = glyph;
-                on = writing() ? m_editor.inputDuration.value == value : event && event->duration.value == value;
-            } else if (c == "input.accidental" || c == "note.accidental") {
-                const int alter = *action.args.number("alter");
-                symbol = alter < 0 ? 0xE260 : alter > 0 ? 0xE262 : 0xE261;
-                on = writing() ? m_editor.inputAccidental == alter : note && alter != 0 && note->pitch().alter == alter;
-            } else if (c == "input.dot" || c == "note.dot") {
-                symbol = 0xE1E7;
-                on = writing() ? m_editor.inputDuration.dots > 0 : event && event->duration.dots > 0;
-            } else if (c == "note.rest" || c == "note.makeRest") {
-                symbol = 0xE4E5;
-                on = event && event->isRest();
-            } else if (c == "note.tie") {
-                on = note && note->tiedToNext;
-            }
+            const Face face = faceOf(action);
+            symbol = face.symbol;
+            on = face.on;
         }
         out.append(QVariantMap{{QStringLiteral("key"), QString::fromLatin1(place.key)},
                                {QStringLiteral("symbol"), symbol},

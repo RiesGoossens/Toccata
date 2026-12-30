@@ -28,6 +28,15 @@ class PrintScreen : public QObject {
     Q_PROPERTY(bool canPrint READ canPrint NOTIFY changed)
 
 public:
+    // Everything on paper that belongs together: the full score or one part.
+    struct Book {
+        QString name; // of the part, or empty for the full score
+        Layout layout;
+        double staff; // height of a staff in millimetres
+    };
+
+    static constexpr double margin = 15; // millimetres
+
     // With `printToFile`, printing makes that file instead of paper, for tests.
     PrintScreen(Controller& app, const QString& folder, const QString& printToFile);
 
@@ -38,6 +47,16 @@ public:
     QString remark() const;
     double paperRatio() const;
     bool canPrint() const { return !m_printers.isEmpty(); }
+
+    // The score as page view shows it: the pages of the full score on the chosen paper.
+    Book scoreBook(const Score& score) const { return makeBook(score, {}, m_scoreStaff); }
+    // What those pages depend on besides the score.
+    struct Format {
+        QSizeF paper; // millimetres
+        double staff = 0;
+        bool operator==(const Format&) const = default;
+    };
+    Format scoreFormat() const { return {paper().fullRect(QPageLayout::Millimeter).size(), m_scoreStaff}; }
 
     void begin(); // for the score that is open now
     void end();
@@ -52,15 +71,8 @@ Q_SIGNALS:
     void changed();
 
 private:
-    // Everything on paper that belongs together: the full score or one part.
-    struct Book {
-        QString name; // of the part, or empty for the full score
-        Layout layout;
-        double staff; // height of a staff in millimetres
-    };
-
     void refresh();
-    Book makeBook(const Score& score, const QString& part) const;
+    Book makeBook(const Score& score, const QString& part, double staff) const;
     QPageLayout paper() const;
     void drawPage(QPainter& painter, const Book& book, int page, double unitsPerMm) const;
     bool drawBooks(QPagedPaintDevice& device, const std::vector<const Book*>& books, double unitsPerMm) const;

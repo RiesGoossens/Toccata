@@ -120,7 +120,7 @@ struct Layout {
     std::optional<Hit> hitTest(Point p, std::optional<int> voice = {}) const;
 };
 
-// One long page for the screen.
+// One endless page, for looking at music without page breaks. The app itself shows pages.
 Layout layoutScore(const Score& score, double width);
 
 // Pages of paper, without their margins.

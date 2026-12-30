@@ -39,11 +39,16 @@ public:
     virtual void showPalette() = 0;
     virtual void showKeys() = 0;
     virtual void showCheatSheet() = 0;
+    virtual void showPreferences() = 0;
     virtual void toggleKeypad() = 0;
     virtual void turnKeypad(int by) = 0;
     virtual void zoom(int by) = 0;       // 0 goes back to normal
     virtual void resizeInterface(int by) = 0;
     virtual void toggleContrast() = 0;
+    virtual void chooseTheme(const std::string& name) = 0; // "light", "dark" or "system"
+    virtual void togglePaper() = 0;
+    virtual void openMenu() = 0;
+    virtual void moveKeypad() = 0;
 };
 
 // Copied music: the score it came from, which is cheap to keep, and where it is in there.

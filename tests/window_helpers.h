@@ -3,8 +3,11 @@
 #include "helpers.h"
 
 #include <QImage>
+#include <QPixmap>
 #include <QQuickItem>
+#include <QScreen>
 #include <QTemporaryDir>
+#include <vector>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,12 +36,27 @@ private:
     QQuickWindow* m_window;
 };
 
+// The pop-up window that is open, or else the main window.
+inline QQuickWindow* front(QQuickWindow* main)
+{
+    auto* window = main->property("front").value<QQuickWindow*>();
+    return window ? window : main;
+}
+
 // Saves a picture if TOCCATA_SCREENSHOTS names a folder.
 inline void save(QQuickWindow* window, const char* name)
 {
     const QString folder = qEnvironmentVariable("TOCCATA_SCREENSHOTS");
     if (!folder.isEmpty())
-        CHECK(window->grabWindow().save(folder + u'/' + QLatin1String(name)));
+        CHECK(front(window)->grabWindow().save(folder + u'/' + QLatin1String(name)));
+}
+
+// The same for all that is on the screen, with the frames that the system draws.
+inline void saveScreen(QQuickWindow* window, const char* name)
+{
+    const QString folder = qEnvironmentVariable("TOCCATA_SCREENSHOTS");
+    if (!folder.isEmpty())
+        CHECK(window->screen()->grabWindow(0).save(folder + u'/' + QLatin1String(name)));
 }
 
 inline AppOptions testOptions(const QString& dataFolder, bool startScreen)
@@ -69,9 +87,20 @@ inline void click(QQuickWindow* window, const QString& text)
 {
     INFO(text.toStdString());
     QTest::qWait(30); // lists are laid out with the next frame
+    window = front(window);
     QQuickItem* item = itemWithText(window->contentItem(), text);
     REQUIRE(item);
     QTest::mouseClick(window, Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
+}
+
+// Opens the menus with the mouse, and chooses the last.
+inline void chooseMenu(QQuickWindow* window, const std::vector<const char*>& path)
+{
+    for (const char* text : path) {
+        QTest::qWait(60);
+        click(window, QString::fromLatin1(text));
+    }
+    QTest::qWait(60);
 }
 
 struct App {

@@ -2,6 +2,25 @@
 
 The newest version is at the top. The keys are the standard ones; the bar at the bottom of the window shows yours.
 
+## 0.6.0: A new look
+
+**New**
+- A menu bar in the title bar, next to the buttons for minimize and close: File, Edit, View, Add, Format, Tools and Help. `Alt` or `F10` opens it, and so does `Alt` with an underlined letter, such as `Alt+F`. Every item shows your own key for it.
+- Two toolbars, for files and playback and for notes. They never take the keyboard away from the score.
+- Page view: you see the pages as they will be printed, with the paper and staff size from the print page.
+- **Preferences** (`Ctrl+,`, or in the Edit menu): the theme, score paper, high contrast, size of the interface, key map and Keypad in one window.
+- A dark theme. It keeps white score paper, unless you choose dark paper in the Preferences. Prints and PDF files stay black on white.
+- **Go to the start** with `Ctrl+Home` or the button next to play. While the music plays, it starts again from bar 1.
+- Toccata has a logo, on the start screen, in the title bar and as the program's icon.
+
+**Changed**
+- Page view replaces the long score that wrapped to the width of the window. If you zoom in, the view follows the cursor from left to right too. `Shift` with the wheel scrolls sideways.
+- Questions, the search for commands, all keys, changing keys and printing are windows of their own, in the style of Windows 11. You can move them, and the larger ones can change size.
+- **Change keys** moved from `Ctrl+,` to `Ctrl+F1`, because `Ctrl+,` opens the Preferences.
+- The Keypad (`F2`) is a small window that you can drag anywhere. It remembers its place. **Move the Keypad to another corner** (`Ctrl+K`) does it without a mouse.
+- The start screen has a new style.
+- The **Menu** button at the bottom is gone, because the menu bar has everything that was in it.
+
 ## 0.5.0: Exchange and print
 
 **New**

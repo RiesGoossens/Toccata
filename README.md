@@ -34,7 +34,9 @@ The bar at the bottom of the window shows which keys you can press next. You can
 
 `F1` shows every key, and saves the list as a PDF to print. `Ctrl+K` finds any command by name and runs it.
 
-**Change keys** with `Ctrl+,`: choose an action, press `Enter`, press the new key, press `Enter`. Toccata tells you
+**Preferences** are under `Ctrl+,`: the theme, score paper, size of the interface and more.
+
+**Change keys** with `Ctrl+F1`: choose an action, press `Enter`, press the new key, press `Enter`. Toccata tells you
 when a key is already used. You can start from keys that resemble MuseScore's or Sibelius's (there `Ctrl+Shift+P`
 finds commands, because `Ctrl+K` is taken), reset one action or all, and export your keys to another computer.
 
@@ -42,8 +44,10 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 
 | Both modes | |
 |---|---|
-| `Space` | Play / stop |
-| `Ctrl+K` / `F1` / `Ctrl+,` | Find a command / show all keys / change keys |
+| `Space` / `Ctrl+Home` | Play or stop / go to the start |
+| `Alt` or `F10` | Open the menu bar; `Alt+F`, `Alt+E` and so on open one menu |
+| `Ctrl+K` / `F1` / `Ctrl+F1` | Find a command / show all keys / change keys |
+| `Ctrl+,` | Preferences |
 | `F2` | Show or hide the Keypad |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in, out, back to normal |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
@@ -116,9 +120,10 @@ concert pitch. Notes that an instrument cannot play are coloured, and **Next not
 
 Number pad, in both modes: `2`–`7` note length, `8` flat, `9` sharp, `1` natural, `0` rest, `.` dot, `Enter` tie.
 The Keypad (`F2`) shows this on the screen. While it is open, `+` and `-` on the number pad turn to a second page
-for moving around the score.
+for moving around the score. Drag it by its top, or find **Move the Keypad to another corner** with `Ctrl+K`.
 
-Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note. `Ctrl` with the wheel zooms.
+Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note. `Ctrl` with the wheel zooms,
+and `Shift` with the wheel scrolls sideways. Everything in the toolbars is in the menus too.
 
 ## Print and exchange
 
@@ -132,6 +137,8 @@ and `.mxl` files. Toccata cannot show everything other programs can, such as rep
 what it left out or changed. The other program's file is never changed.
 
 ## Easier to see and hear
+
+**View > Theme** has Light, Dark and Follow Windows. The dark theme can show the score on dark or white paper; prints are always black on white.
 
 Find these with `Ctrl+K`: **Larger interface** and **Smaller interface** (up to twice the size), and **High contrast**, which
 follows your system until you choose. A screen reader is told the note you are on and the result of each action.

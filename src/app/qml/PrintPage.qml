@@ -10,7 +10,7 @@ Rectangle {
     required property var app
     readonly property var printing: app.printing
     property int row: 0
-    // A small window has no room for the preview, the title or the hints beside the choices.
+    // A small window has no room for the preview or the hints beside the choices.
     readonly property bool narrow: width < Theme.px(600)
     readonly property bool low: height < Theme.px(460)
     readonly property string note: app.message
@@ -37,12 +37,11 @@ Rectangle {
     onNoteChanged: if (visible && note !== "") Accessible.announce(note, Accessible.Assertive)
     onVisibleChanged: if (visible) row = 0
 
-    color: Theme.paper
+    color: Theme.window
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Print and PDF")
 
-    MouseArea { anchors.fill: parent }
 
     Keys.onEscapePressed: app.closeOverlay()
     Keys.onUpPressed: move(-1)
@@ -74,13 +73,6 @@ Rectangle {
             Layout.fillHeight: true
             spacing: Theme.px(12)
 
-            Text {
-                visible: !page.low
-                text: qsTr("Print and PDF")
-                color: Theme.ink
-                font.pixelSize: Theme.px(24)
-                font.bold: true
-            }
             Flickable {
                 id: scroller
                 Layout.fillWidth: true
@@ -112,8 +104,8 @@ Rectangle {
                             Layout.fillWidth: true
                             implicitHeight: Theme.px(34)
                             radius: 4
-                            color: activeFocus ? Theme.chosen : "transparent"
-                            border.color: activeFocus ? Theme.accent : Theme.edge
+                            color: activeFocus ? Theme.chosen : Theme.card
+                            border.color: activeFocus ? Theme.accent : Theme.cardEdge
                             border.width: activeFocus ? 2 : 1
                             activeFocusOnTab: true
                             onActiveFocusChanged: if (activeFocus) {
@@ -228,7 +220,7 @@ Rectangle {
                 id: desk
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: Theme.cap
+                color: Theme.desk
                 radius: 4
 
                 PagePreview {

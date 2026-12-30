@@ -19,7 +19,6 @@
 namespace toccata {
 namespace {
 
-constexpr double margin = 15; // millimetres
 constexpr double smallestStaff = 3, largestStaff = 9, staffStep = 0.5;
 constexpr int mostCopies = 99;
 
@@ -91,10 +90,10 @@ double PrintScreen::paperRatio() const
     return size.width() / size.height();
 }
 
-PrintScreen::Book PrintScreen::makeBook(const Score& score, const QString& part) const
+PrintScreen::Book PrintScreen::makeBook(const Score& score, const QString& part, double staff) const
 {
     const QRectF size = paper().fullRect(QPageLayout::Millimeter);
-    Book book{part, {}, staffSize()};
+    Book book{part, {}, staff};
     // Smaller, if that is what it takes to get all instruments on the page.
     for (;; book.staff -= staffStep) {
         const double space = book.staff / 4;
@@ -109,10 +108,10 @@ void PrintScreen::refresh()
 {
     m_books.clear();
     if (m_what == 0)
-        m_books.push_back(makeBook(m_score, {}));
+        m_books.push_back(makeBook(m_score, {}, staffSize()));
     for (int part = 0; part < m_parts.size(); ++part) {
         if (m_what == 1 || m_what == part + 2)
-            m_books.push_back(makeBook(partOf(m_score, m_partIds[size_t(part)]), m_parts[part]));
+            m_books.push_back(makeBook(partOf(m_score, m_partIds[size_t(part)]), m_parts[part], staffSize()));
     }
     m_pages.clear();
     for (int book = 0; book < int(m_books.size()); ++book) {

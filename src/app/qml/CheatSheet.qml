@@ -22,12 +22,11 @@ Rectangle {
         sheet.contentY = Math.max(0, Math.min(sheet.contentHeight - sheet.height, sheet.contentY + by))
     }
 
-    color: Theme.paper
+    color: Theme.window
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Cheat sheet")
 
-    MouseArea { anchors.fill: parent }
     Keys.onEscapePressed: app.closeOverlay()
 
     ColumnLayout {
@@ -38,15 +37,6 @@ Rectangle {
         Flow {
             Layout.fillWidth: true
             spacing: Theme.px(8)
-            Text {
-                height: Theme.px(28)
-                rightPadding: Theme.px(16)
-                verticalAlignment: Text.AlignVCenter
-                text: qsTr("All keys")
-                color: Theme.ink
-                font.pixelSize: Theme.px(24)
-                font.bold: true
-            }
             TextButton { text: qsTr("Save as PDF to print… (Ctrl+P)"); onClicked: page.app.keys.printSheet() }
             TextButton { text: qsTr("Change keys"); onClicked: page.app.runCommand("app.keys") }
             TextButton { text: qsTr("Close (Esc)"); onClicked: page.app.closeOverlay() }

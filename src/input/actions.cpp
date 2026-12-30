@@ -87,6 +87,7 @@ std::vector<Action> makeActions()
 
     // Both modes
     add("any", "play.toggle", {}, "Play or stop", "Play / stop", "playback listen hear");
+    add("any", "play.rewind", {}, "Go to the start", "", "rewind beginning first bar playback home");
     add("any", "app.palette", {}, "Search all commands", "All commands", "palette find");
     add("any", "edit.undo", {}, "Undo", "Undo");
     add("any", "edit.redo", {}, "Redo");
@@ -160,8 +161,10 @@ std::vector<Action> makeActions()
     add("any", "note.move", {{"steps", "7"}}, "Octave up", "", "higher");
     add("any", "note.move", {{"steps", "-7"}}, "Octave down", "", "lower");
     add("any", "app.cheatSheet", {}, "Cheat sheet of all keys", "All keys", "help shortcuts print");
-    add("any", "app.keys", {}, "Change keys", "", "shortcuts bindings settings rebind presets musescore sibelius");
+    add("any", "app.keys", {}, "Change keys", "", "shortcuts bindings rebind presets musescore sibelius");
+    add("any", "app.preferences", {}, "Preferences", "", "settings options theme paper size contrast keys keypad");
     add("any", "app.keypad", {}, "Show or hide the Keypad", "", "number pad");
+    add("any", "app.keypadMove", {}, "Move the Keypad to another corner", "", "number pad position window");
     add("any", "app.keypadPage", {{"by", "1"}}, "Next Keypad page", "", "number pad");
     add("any", "app.keypadPage", {{"by", "-1"}}, "Previous Keypad page", "", "number pad");
     add("any", "view.zoom", {{"by", "1"}}, "Zoom in", "", "larger bigger");
@@ -169,7 +172,12 @@ std::vector<Action> makeActions()
     add("any", "view.zoom", {{"by", "0"}}, "Normal zoom", "", "reset 100%");
     add("any", "view.size", {{"by", "1"}}, "Larger interface", "", "scale text bigger accessibility");
     add("any", "view.size", {{"by", "-1"}}, "Smaller interface", "", "scale text accessibility");
+    add("any", "view.theme", {{"name", "light"}}, "Theme: light", "", "colours colors white appearance day");
+    add("any", "view.theme", {{"name", "dark"}}, "Theme: dark", "", "colours colors black appearance night mode");
+    add("any", "view.theme", {{"name", "system"}}, "Theme: follow Windows", "", "colours colors system automatic light dark appearance");
+    add("any", "view.paper", {}, "White or dark score paper", "", "theme colours colors background");
     add("any", "view.contrast", {}, "High contrast on or off", "", "dark colours colors accessibility");
+    add("any", "app.menu", {}, "Open the menu bar", "", "file edit view add format tools help");
 
     // After an action that needs to know how much music
     add("target", "target", {{"value", "note"}}, "Notes", "Notes");

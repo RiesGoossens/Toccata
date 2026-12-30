@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Toccata
 
 // Recovered work, a new score, open, and recent files.
@@ -45,26 +46,77 @@ Rectangle {
         }
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(30, parent.height * 0.12)
-        width: Math.min(Theme.px(620), parent.width - 60)
-        height: parent.height - y - 30
-        spacing: Theme.px(14)
+    // In a narrow window the logo stands above the list instead of beside it.
+    readonly property bool narrow: width < Theme.px(760)
+    // A low one has room only for the list.
+    readonly property bool low: height < Theme.px(480)
 
-        Text {
-            text: "Toccata"
-            color: Theme.ink
-            font.pixelSize: Theme.px(34)
-            font.bold: true
+    Rectangle {
+        id: side
+        visible: !(page.narrow && page.low)
+        width: page.narrow ? parent.width : Math.round(parent.width * 0.34)
+        height: !visible ? 0 : page.narrow ? about.implicitHeight + Theme.px(24) : parent.height
+        color: Theme.toolbar
+
+        Rectangle {
+            x: page.narrow ? 0 : parent.width - 1
+            y: page.narrow ? parent.height - 1 : 0
+            width: page.narrow ? parent.width : 1
+            height: page.narrow ? 1 : parent.height
+            color: Theme.edge
         }
-        Text {
-            Layout.fillWidth: true
-            text: qsTr("Version %1. Free software under the GNU GPL 3.0, without warranty.").arg(Qt.application.version)
-            color: Theme.quiet
-            wrapMode: Text.WordWrap
-            font.pixelSize: Theme.px(13)
+        GridLayout {
+            id: about
+            x: page.narrow ? Theme.px(20) : Theme.px(40)
+            width: parent.width - 2 * x
+            anchors.verticalCenter: parent.verticalCenter
+            columns: page.narrow ? 2 : 1
+            columnSpacing: Theme.px(16)
+            rowSpacing: Theme.px(16)
+
+            Image {
+                Layout.rowSpan: page.narrow ? 2 : 1
+                Layout.preferredWidth: Theme.px(page.narrow ? 52 : 116)
+                Layout.preferredHeight: Layout.preferredWidth
+                source: "qrc:/resources/logo/toccata.png"
+                sourceSize: Qt.size(Layout.preferredWidth * Screen.devicePixelRatio, Layout.preferredWidth * Screen.devicePixelRatio)
+                Accessible.ignored: true
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Toccata"
+                color: Theme.ink
+                font.pixelSize: Theme.px(page.narrow ? 28 : 46)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 12
+                font.bold: true
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: !page.narrow
+                text: qsTr("Write music as fast as you can think it.")
+                color: Theme.quiet
+                wrapMode: Text.WordWrap
+                font.pixelSize: Theme.px(18)
+            }
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Version %1. Free software under the GNU GPL 3.0, without warranty.").arg(Qt.application.version)
+                color: Theme.quiet
+                wrapMode: Text.WordWrap
+                font.pixelSize: Theme.px(12)
+            }
         }
+    }
+
+    ColumnLayout {
+        readonly property real room: page.width - (page.narrow ? 0 : side.width)
+        x: (page.narrow ? 0 : side.width) + (room - width) / 2
+        y: page.narrow ? side.height + Theme.px(12) : Math.max(24, Math.min(parent.height * 0.18, (parent.height - list.contentHeight - Theme.px(110)) / 2))
+        width: Math.min(Theme.px(660), room - Theme.px(40))
+        height: parent.height - y - Theme.px(16)
+        spacing: Theme.px(12)
+
         ListView {
             id: list
             Layout.fillWidth: true
@@ -74,20 +126,48 @@ Rectangle {
             currentIndex: 0
             highlightMoveDuration: 0
 
-            delegate: Rectangle {
+            delegate: Item {
                 id: entry
                 required property var modelData
                 required property int index
+                readonly property bool isRecent: modelData.kind === "recent"
+                readonly property bool startsRecent: isRecent && page.app.startItems[index - 1]?.kind !== "recent"
                 width: list.width
-                height: modelData.detail === "" ? Theme.px(44) : Theme.px(58)
-                radius: 6
-                color: ListView.isCurrentItem ? Theme.chosen : "transparent"
+                height: box.height + (startsRecent ? recent.height : 0) + (isRecent ? 0 : Theme.px(10))
 
                 Accessible.role: Accessible.ListItem
                 Accessible.name: modelData.title + " " + modelData.detail
 
+                Text {
+                    id: recent
+                    visible: entry.startsRecent
+                    height: Theme.px(34)
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Recent")
+                    color: Theme.quiet
+                    font.pixelSize: Theme.px(13)
+                    font.bold: true
+                }
+                Rectangle {
+                    id: box
+                    y: entry.startsRecent ? recent.height : 0
+                    width: parent.width
+                    height: entry.modelData.detail === "" ? Theme.px(48) : Theme.px(58)
+                    radius: entry.isRecent && !entry.ListView.isCurrentItem ? 0 : Theme.px(7)
+                    color: entry.ListView.isCurrentItem ? Theme.chosen : "transparent"
+                    border.width: entry.isRecent && !entry.ListView.isCurrentItem ? 0 : 1
+                    border.color: entry.ListView.isCurrentItem ? Theme.accent : Theme.edge
+
+                    Rectangle {
+                        visible: entry.isRecent && !entry.ListView.isCurrentItem
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: Theme.edge
+                    }
+                }
                 RowLayout {
-                    anchors.fill: parent
+                    anchors.fill: box
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
                     spacing: Theme.px(12)
@@ -124,7 +204,7 @@ Rectangle {
                     }
                 }
                 MouseArea {
-                    anchors.fill: parent
+                    anchors.fill: box
                     onClicked: page.app.activateStartItem(entry.index)
                 }
             }
@@ -137,25 +217,22 @@ Rectangle {
             wrapMode: Text.WordWrap
             font.pixelSize: Theme.px(14)
         }
-        Row {
-            spacing: Theme.px(6)
-            KeyCap { text: "↑ ↓" }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Choose"); color: Theme.quiet; font.pixelSize: Theme.px(12) }
-            KeyCap { text: "Enter" }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open"); color: Theme.quiet; font.pixelSize: Theme.px(12) }
-            KeyCap {
-                visible: page.app.startItems.length > 0 && page.app.startItems[0].kind === "recovered"
-                text: "Delete"
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: page.app.startItems.length > 0 && page.app.startItems[0].kind === "recovered"
-                text: qsTr("Delete recovered work")
-                color: Theme.quiet
-                font.pixelSize: Theme.px(12)
+        Flow {
+            visible: !page.low
+            Layout.fillWidth: true
+            spacing: Theme.px(14)
+            Repeater {
+                model: [["↑ ↓", qsTr("Choose")], ["Enter", qsTr("Open")]].concat(
+                    page.app.startItems[0]?.kind === "recovered" ? [["Delete", qsTr("Delete recovered work")]] : [])
+                Row {
+                    required property var modelData
+                    spacing: Theme.px(6)
+                    KeyCap { text: parent.modelData[0] }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[1]; color: Theme.quiet; font.pixelSize: Theme.px(12) }
+                }
             }
             Repeater {
-                model: page.app.menu.filter(item => item.keys !== "" && ["app.palette", "app.keys"].includes(item.command))
+                model: page.app.startKeys
                 Row {
                     required property var modelData
                     spacing: Theme.px(6)
