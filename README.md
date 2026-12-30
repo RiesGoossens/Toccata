@@ -4,7 +4,7 @@ A music notation program that you can run entirely from the keyboard. Write musi
 
 This is an early version. You can write for strings, woodwinds, brass, piano and voices, with several
 voices on a staff, triplets, slurs, dynamics, lyrics and chord symbols. You can copy, repeat, send to another
-instrument, transpose, listen and save. If the app or the computer crashes, it offers your
+instrument, transpose and listen, then print the score and its parts or exchange it with other programs. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
 ![A song for soprano, clarinet and piano with lyrics, chord symbols and two voices in the right hand](docs/screenshot.png)
@@ -48,6 +48,9 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in, out, back to normal |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New, open, save, save as |
+| `Ctrl+P` | Print, or save as PDF: the full score, all parts or one part |
+| `Ctrl+Shift+E` | Export as MusicXML |
+| `Ctrl+T` / `Ctrl+Shift+T` | Title / composer |
 | `Shift+K` / `Shift+T` | Key signature (`D`, `Bb`, `F#m`), time signature (`3/4`) |
 | `Shift+M` | Tempo from this bar on (`120`, `Allegro 120`; empty removes it) |
 | `Alt+1` – `Alt+4` | Voice |
@@ -116,6 +119,17 @@ The Keypad (`F2`) shows this on the screen. While it is open, `+` and `-` on the
 for moving around the score.
 
 Mouse: click a note to select it, and drag or `Shift`+click to select more. In write mode, click to write a note. `Ctrl` with the wheel zooms.
+
+## Print and exchange
+
+**Print and PDF** (`Ctrl+P`) shows a preview. Choose with `↑` `↓` and change with `←` `→`: the full score, all parts or one
+part, paper, orientation, staff size, printer and copies. `Page Up` and `Page Down` turn the page, `S` saves a PDF file and `P`
+prints. All parts together become one PDF file for each instrument, in a folder you choose. A part always shows the notes its
+player reads, and joins empty bars into one long rest.
+
+**MusicXML** is how notation programs exchange scores. `Ctrl+Shift+E` exports, and `Ctrl+O` also opens `.musicxml`, `.xml`
+and `.mxl` files. Toccata cannot show everything other programs can, such as repeats, grace notes, drums and clef changes. It then tells you
+what it left out or changed. The other program's file is never changed.
 
 ## Easier to see and hear
 

@@ -42,6 +42,7 @@ Controller::Controller(AppOptions options, QObject* parent)
     , m_input(m_editor, m_commands, KeyMap())
     , m_view(m_options.dataFolder)
     , m_keys(*this, m_options.dataFolder)
+    , m_print(*this, m_options.dataFolder, m_options.printToFile)
 {
     m_input.setKeymap(m_keys.settings().keys());
     connect(&m_keys, &KeyScreen::changed, this, [this] { m_input.setKeymap(m_keys.settings().keys()); });
@@ -63,6 +64,11 @@ QString Controller::documentName() const
         return QFileInfo(m_path).completeBaseName();
     const std::string& title = m_editor.score().title;
     return title.empty() ? tr("Untitled") : QString::fromStdString(title);
+}
+
+QString Controller::suggestedFile(const QString& name) const
+{
+    return (m_path.isEmpty() ? QString() : QFileInfo(m_path).path() + u'/') + Documents::fileName(name);
 }
 
 QString Controller::windowTitle() const
@@ -133,6 +139,8 @@ QString Controller::question() const
     case PromptKind::Chords: return tr("Chord symbols (Am D7 | G: a space goes to the next beat, . skips one, | goes to the next bar)");
     case PromptKind::Tempo: return tr("Tempo from this bar on (120, or Allegro 120)");
     case PromptKind::Instrument: return tr("Add an instrument");
+    case PromptKind::Title: return tr("Title");
+    case PromptKind::Composer: return tr("Composer");
     case PromptKind::Time: return tr("Time signature (3/4, 6/8)");
     case PromptKind::None: break;
     }
@@ -293,16 +301,11 @@ void Controller::saveThen(const Action& next)
 
 void Controller::chooseScore(bool saving, const Action& next)
 {
-    QString suggestion = m_path.isEmpty() ? QString() : QFileInfo(m_path).path() + u'/';
-    if (saving) {
-        QString name = documentName();
-        for (QChar& c : name) {
-            if (QStringLiteral("<>:\"/\\|?*").contains(c) || c < u' ')
-                c = u'_';
-        }
-        suggestion += name + QStringLiteral(".toccata");
-    }
-    pickFile({saving, suggestion, tr("Toccata scores (*.toccata)"), QStringLiteral("toccata"), [this, saving, next](const QString& path) {
+    pickFile({.saving = saving,
+              .suggestion = suggestedFile(saving ? documentName() + QStringLiteral(".toccata") : QString()),
+              .filter = saving ? tr("Toccata scores (*.toccata)") : tr("Scores (*.toccata *.musicxml *.mxl *.xml)"),
+              .suffix = QStringLiteral("toccata"),
+              .then = [this, saving, next](const QString& path) {
         if (saving)
             saveTo(path, next);
         else
@@ -324,7 +327,10 @@ void Controller::pickFile(FileWish wish)
     QString suggestion = wish.suggestion;
     if (!suggestion.contains(u'/'))
         suggestion = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + u'/' + suggestion;
-    Q_EMIT fileWanted(wish.saving, QUrl::fromLocalFile(suggestion), wish.filter, wish.suffix);
+    if (wish.folder)
+        Q_EMIT folderWanted(QUrl::fromLocalFile(suggestion));
+    else
+        Q_EMIT fileWanted(wish.saving, QUrl::fromLocalFile(suggestion), wish.filter, wish.suffix);
 }
 
 void Controller::fileChosen(const QUrl& file)
@@ -361,9 +367,26 @@ void Controller::saveTo(const QString& path, const Action& next)
 bool Controller::openFile(const QString& path)
 {
     Score score;
-    if (const QString error = Documents::load(path, score); !error.isEmpty()) {
+    QStringList remarks;
+    if (const QString error = Documents::load(path, score, &remarks); !error.isEmpty()) {
         notify(error, true);
         return false;
+    }
+    if (Documents::isImport(path)) {
+        // The other program's file stays as it is, so this is new work.
+        showScore(std::move(score), {}, false);
+        const QString name = QFileInfo(path).fileName();
+        if (remarks.isEmpty()) {
+            notify(tr("Imported %1. Press %2 to save it as a Toccata score.").arg(name, keyFor("file.save")));
+        } else {
+            constexpr qsizetype most = 8;
+            const qsizetype more = remarks.size() - most;
+            if (more > 0)
+                remarks = remarks.mid(0, most) << tr("And %1 more.").arg(more);
+            ask({tr("Imported %1, with these differences:").arg(name) + QStringLiteral("\n\n\u2022 ") + remarks.join(QStringLiteral("\n\u2022 ")),
+                 {{QStringLiteral("Esc"), tr("Close"), {}}}});
+        }
+        return true;
     }
     showScore(std::move(score), path, true);
     m_documents.addRecent(path);
@@ -438,6 +461,21 @@ void Controller::save()
 void Controller::saveAs()
 {
     chooseScore(true, {});
+}
+
+void Controller::exportMusicXml()
+{
+    pickFile({.saving = true, .suggestion = suggestedFile(documentName() + QStringLiteral(".musicxml")),
+              .filter = tr("MusicXML files (*.musicxml)"), .suffix = QStringLiteral("musicxml"), .then = [this](const QString& path) {
+        const QString error = Documents::exportMusicXml(path, m_editor.score());
+        notify(error.isEmpty() ? tr("Exported to %1.").arg(QFileInfo(path).fileName()) : error, !error.isEmpty());
+    }});
+}
+
+void Controller::print()
+{
+    m_print.begin();
+    m_overlay = PrintOverlay;
 }
 
 bool Controller::readyToClose()
@@ -659,8 +697,18 @@ void Controller::runAction(int index)
 void Controller::closeOverlay()
 {
     m_keys.cancelCapture();
+    if (m_overlay == PrintOverlay) {
+        m_notice.clear(); // it was about that page
+        m_print.end();
+    }
     m_overlay = NoOverlay;
     update();
+}
+
+void Controller::runCommand(const QString& command)
+{
+    if (const int action = findAction("any", command.toStdString(), {}); action >= 0)
+        runAction(action);
 }
 
 void Controller::showPalette() { m_overlay = PaletteOverlay; }
@@ -694,7 +742,8 @@ void Controller::toggleContrast()
 QVariantList Controller::menu() const
 {
     static const std::pair<const char*, Args> items[] = {
-        {"file.new", {}}, {"file.open", {}}, {"file.save", {}}, {"file.saveAs", {}}, {"app.palette", {}},
+        {"file.new", {}}, {"file.open", {}}, {"file.save", {}}, {"file.saveAs", {}}, {"file.print", {}},
+        {"file.export", {}}, {"title.set", {}}, {"composer.set", {}}, {"app.palette", {}},
         {"instrument.add", {}}, {"instrument.remove", {}}, {"tempo.set", {}}, {"view.concertPitch", {}},
         {"app.cheatSheet", {}}, {"app.keys", {}}, {"app.keypad", {}}, {"view.zoom", {{"by", "1"}}}, {"view.zoom", {{"by", "-1"}}},
         {"view.size", {{"by", "1"}}}, {"view.size", {{"by", "-1"}}}, {"view.contrast", {}}};

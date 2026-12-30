@@ -141,7 +141,7 @@ public:
             if (std::string_view(creator.attribute("type").value()) == "composer")
                 out.score.composer = trimmed(textOf(creator));
         }
-        reportCounts();
+        reportChanges();
         out.problems = std::move(m_problems);
         return out;
     }
@@ -161,8 +161,31 @@ private:
     }
     void leaveOut(const std::string& what) { ++m_left[what]; }
 
-    void reportCounts()
+    // "bar 3" or "bars 3, 5 and 8", but not a hundred of them.
+    static std::string barsText(const std::set<int>& bars)
     {
+        constexpr size_t most = 8;
+        std::string out = bars.size() == 1 ? "bar " : "bars ";
+        size_t i = 0;
+        for (int bar : bars) {
+            if (i == most)
+                return out + " and " + std::to_string(bars.size() - most) + " more";
+            out += (i == 0 ? "" : i + 1 == bars.size() ? " and " : ", ") + std::to_string(bar);
+            ++i;
+        }
+        return out;
+    }
+
+    void reportChanges()
+    {
+        if (!m_longer.empty())
+            problem("More music than the time signature allows: a new time signature in " + barsText(m_longer) + ".");
+        if (!m_cut.empty())
+            problem("Too much music for a bar in Toccata: the end was cut off in " + barsText(m_cut) + ".");
+        if (!m_moved.empty())
+            problem("Very short or overlapping notes were moved a little in " + barsText(m_moved) + ".");
+        if (!m_uneven.empty())
+            problem("Groups such as quintuplets became ordinary notes that come close. Check " + barsText(m_uneven) + ".");
         if (m_left.empty())
             return;
         std::string list;
@@ -693,9 +716,9 @@ private:
             longer.beats = int(beats.num() / beats.den());
             if (longer.isValid() && longer.beats <= 32 && longer.length() == length) {
                 facts.info = longer;
-                problem("Bar " + std::to_string(i + 1) + " is longer than its time signature, so it has its own.");
+                m_longer.insert(int(i) + 1);
             } else {
-                problem("Bar " + std::to_string(i + 1) + " was too long and lost its end.");
+                m_cut.insert(int(i) + 1);
             }
         }
     }
@@ -927,7 +950,7 @@ private:
                 if (raw.uneven || raw.inTriplet)
                     m_uneven.insert(barIndex + 1);
                 else
-                    problem("Some very short or overlapping notes in bar " + std::to_string(barIndex + 1) + " were moved a little.");
+                    m_moved.insert(barIndex + 1);
             }
             if (end <= start)
                 continue;
@@ -957,19 +980,13 @@ private:
             now = end;
         }
         rest(length);
-        if (!m_uneven.empty()) {
-            std::string bars;
-            for (int b : m_uneven)
-                bars += (bars.empty() ? "" : ", ") + std::to_string(b);
-            std::erase_if(m_problems, [](const std::string& p) { return p.starts_with("Groups such as"); });
-            problem("Groups such as quintuplets became ordinary notes that come close. Check bar " + bars + ".");
-        }
         return voice;
     }
 
     std::vector<std::string> m_problems;
     std::map<std::string, int> m_left; // what was left out, and how often
-    std::set<int> m_uneven;
+    // Bars, from 1, where something was changed.
+    std::set<int> m_longer, m_cut, m_moved, m_uneven;
     std::vector<BarFacts> m_bars;
     std::map<int, std::string> m_rehearsals;
     std::map<int, RawPart::Sign> m_open; // hairpins without an end so far

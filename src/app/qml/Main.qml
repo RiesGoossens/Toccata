@@ -50,6 +50,8 @@ Window {
             keysPage.begin()
         else if (app.overlay === Controller.CheatSheetOverlay)
             cheatSheet.begin()
+        else if (app.overlay === Controller.PrintOverlay)
+            printPage.begin()
         else if (app.page === Controller.StartPage)
             startPage.forceActiveFocus()
         else if (app.page === Controller.NewScorePage)
@@ -72,6 +74,10 @@ Window {
         target: root.app
         function onCloseNow() { root.close() }
         function onAnnounce(text) { score.Accessible.announce(text, Accessible.Assertive) }
+        function onFolderWanted(suggestion) {
+            folderDialog.currentFolder = suggestion
+            folderDialog.open()
+        }
         function onFileWanted(saving, suggestion, filter, suffix) {
             fileDialog.nameFilters = [filter, qsTr("All files (*)")]
             fileDialog.defaultSuffix = suffix
@@ -87,6 +93,19 @@ Window {
         id: fileDialog
         objectName: "fileDialog"
         onAccepted: root.app.fileChosen(selectedFile)
+        onRejected: root.app.fileCancelled()
+        onVisibleChanged: {
+            if (!visible) {
+                root.requestActivate()
+                Qt.callLater(root.focusFront)
+            }
+        }
+    }
+
+    FolderDialog {
+        id: folderDialog
+        title: qsTr("Folder for the parts")
+        onAccepted: root.app.fileChosen(selectedFolder)
         onRejected: root.app.fileCancelled()
         onVisibleChanged: {
             if (!visible) {
@@ -398,6 +417,12 @@ Window {
         anchors.fill: parent
         app: root.app
         visible: root.app.overlay === Controller.CheatSheetOverlay
+    }
+    PrintPage {
+        id: printPage
+        anchors.fill: parent
+        app: root.app
+        visible: root.app.overlay === Controller.PrintOverlay
     }
     ChoiceBox {
         id: choiceBox

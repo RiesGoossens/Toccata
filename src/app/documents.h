@@ -16,8 +16,12 @@ public:
     ~Documents();
 
     // These return an error for the user, or an empty string.
-    static QString load(const QString& path, Score& score);
+    // `remarks` gets what was changed in a file of another program.
+    static QString load(const QString& path, Score& score, QStringList* remarks = nullptr);
     static QString save(const QString& path, const Score& score); // the old file stays until the new one is complete
+    static QString exportMusicXml(const QString& path, const Score& score);
+    static bool isImport(const QString& path); // from another program
+    static QString fileName(QString text);     // without characters that a file name cannot have
 
     // A copy of unsaved work that an earlier session left behind.
     struct Recovered {

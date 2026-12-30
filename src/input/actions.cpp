@@ -92,8 +92,12 @@ std::vector<Action> makeActions()
     add("any", "edit.redo", {}, "Redo");
     add("any", "file.save", {}, "Save", "Save");
     add("any", "file.saveAs", {}, "Save as");
-    add("any", "file.open", {}, "Open a score", "", "file");
+    add("any", "file.open", {}, "Open a score", "", "file import musicxml");
     add("any", "file.new", {}, "New score", "", "file create");
+    add("any", "file.print", {}, "Print or save as PDF", "", "file export parts paper printer");
+    add("any", "file.export", {}, "Export as MusicXML", "", "file save share musescore sibelius finale dorico");
+    add("any", "title.set", {}, "Title", "", "name of the score heading rename");
+    add("any", "composer.set", {}, "Composer", "", "author arranger heading name");
     add("any", "key.set", {}, "Key signature", "Key");
     add("any", "time.set", {}, "Time signature", "Time signature", "meter");
     // Markings

@@ -656,8 +656,13 @@ private:
         return std::max(width, 7.0);
     }
 
+    // A part has its name at the top of the page instead.
+    bool hasLabels() const { return !m_format || m_format->part.empty(); }
+
     double labelWidth() const
     {
+        if (!hasLabels())
+            return m_braces ? 1.5 : 0;
         size_t longest = 0;
         for (const StaffPtr& staff : m_score.staves)
             longest = std::max(longest, size_t(std::ranges::count_if(staff->instrument.name, [](char c) { return (c & 0xC0) != 0x80; })));
@@ -972,7 +977,7 @@ private:
                 const double scale = (partBottom - y) / 4;
                 m_out.glyphs.push_back({brace, {left - 0.3 - 0.28 * scale, partBottom}, 0, scale, 0});
             }
-            if (first == 0) {
+            if (first == 0 && hasLabels()) {
                 m_out.labels.push_back({instrument.name, {left - (lastOfPart > staff ? 2.2 : 1), (y + partBottom) / 2 + 0.7},
                                         Label::Right, 2.1});
             }
@@ -982,7 +987,13 @@ private:
     void placeTempo(int bar, double x, double y)
     {
         const BarInfo& info = m_score.barInfo[bar];
-        if (const std::string mark = m_score.rehearsalMark(bar); !mark.empty()) {
+        const std::string mark = m_score.rehearsalMark(bar);
+        const std::string speed = "= " + std::to_string(int(std::lround(info.tempo)));
+        // In a narrow last bar it starts earlier, so that it stays on the page.
+        const double wanted = (mark.empty() ? 0 : textWidth(mark, 2.4) + 2.2)
+            + (info.tempo <= 0 ? 0 : (info.tempoText.empty() ? 0 : textWidth(info.tempoText, 2.1) + 1) + 1.8 + textWidth(speed, 1.9));
+        x = std::max(m_margin, std::min(x, m_out.width - m_margin - wanted));
+        if (!mark.empty()) {
             const double width = textWidth(mark, 2.4) + 1.2;
             m_out.labels.push_back({mark, {x + width / 2, y}, Label::Center, 2.4});
             line({x, y + 0.6}, {x + width, y + 0.6}, 0.16);
@@ -998,7 +1009,7 @@ private:
             x += textWidth(info.tempoText, 2.1) + 1;
         }
         glyph(tempoQuarter, {x, y});
-        m_out.labels.push_back({"= " + std::to_string(int(std::lround(info.tempo))), {x + 1.8, y}, Label::Left, 1.9});
+        m_out.labels.push_back({speed, {x + 1.8, y}, Label::Left, 1.9});
     }
 
     // x of any moment in a bar, between the columns too.

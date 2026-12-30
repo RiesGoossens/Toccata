@@ -28,6 +28,8 @@ public:
     virtual void open() = 0;
     virtual void save() = 0;
     virtual void saveAs() = 0;
+    virtual void exportMusicXml() = 0;
+    virtual void print() = 0;
 };
 
 // What the commands for the window need from the app.

@@ -2,6 +2,19 @@
 
 The newest version is at the top. The keys are the standard ones; the bar at the bottom of the window shows yours.
 
+## 0.5.0: Exchange and print
+
+**New**
+- Print the score or save it as a PDF with `Ctrl+P`, with a preview. Choose the paper, orientation, staff size, printer and copies.
+- Parts: print or save one instrument's part, or all parts at once, each in its own PDF file. Empty bars are joined into one long rest, and transposing instruments get the notes they read.
+- Export as MusicXML with `Ctrl+Shift+E`, for MuseScore, Sibelius, Finale, Dorico and others.
+- Open MusicXML files from other programs with `Ctrl+O`. Toccata tells you what it can't show yet and left out, such as repeats and grace notes.
+- Change the title with `Ctrl+T` and the composer with `Ctrl+Shift+T`.
+
+**Fixed**
+- A tempo's name, such as Allegro, no longer gets lost when you insert bars before it or remove bars.
+- The **Change keys** button on the cheat sheet works.
+
 ## 0.4.1
 
 **New**

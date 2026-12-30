@@ -311,7 +311,7 @@ void KeyScreen::keysChanged(const QString& message)
 
 void KeyScreen::importKeys()
 {
-    m_app.pickFile({false, {}, tr("Toccata keys (*.json)"), QStringLiteral("json"), [this](const QString& path) {
+    m_app.pickFile({false, false, {}, tr("Toccata keys (*.json)"), QStringLiteral("json"), [this](const QString& path) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) {
             m_app.notify(tr("%1 could not be read.").arg(QDir::toNativeSeparators(path)), true);
@@ -329,7 +329,7 @@ void KeyScreen::importKeys()
 
 void KeyScreen::exportKeys()
 {
-    m_app.pickFile({true, QStringLiteral("Toccata keys.json"), tr("Toccata keys (*.json)"), QStringLiteral("json"),
+    m_app.pickFile({true, false, QStringLiteral("Toccata keys.json"), tr("Toccata keys (*.json)"), QStringLiteral("json"),
                     [this](const QString& path) {
         const QString error = writeFile(path, m_settings.toJson());
         m_app.notify(error.isEmpty() ? tr("Exported to %1.").arg(QFileInfo(path).fileName()) : error, !error.isEmpty());
@@ -338,7 +338,7 @@ void KeyScreen::exportKeys()
 
 void KeyScreen::printSheet()
 {
-    m_app.pickFile({true, QStringLiteral("Toccata cheat sheet.pdf"), tr("PDF files (*.pdf)"), QStringLiteral("pdf"),
+    m_app.pickFile({true, false, QStringLiteral("Toccata cheat sheet.pdf"), tr("PDF files (*.pdf)"), QStringLiteral("pdf"),
                     [this](const QString& path) {
         const QString error = writeSheet(path);
         m_app.notify(error.isEmpty() ? tr("Saved %1. Open it to print.").arg(QFileInfo(path).fileName()) : error, !error.isEmpty());

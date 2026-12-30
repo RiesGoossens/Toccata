@@ -2,6 +2,7 @@
 #include "app/appearance.h"
 #include "app/documents.h"
 #include "app/keyscreen.h"
+#include "app/printscreen.h"
 #include "input/input.h"
 #include "playback/player.h"
 
@@ -22,6 +23,7 @@ struct AppOptions {
     QString file;              // opened at once
     // Stands in for the system's file dialog in tests. Gets whether it is for saving; empty = cancelled.
     std::function<QString(bool)> chooseFile;
+    QString printToFile; // for tests, instead of paper
 };
 
 // Connects the window to the editor and to files. Holds no musical logic of its own.
@@ -44,6 +46,7 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QString question READ question NOTIFY changed)
     Q_PROPERTY(Overlay overlay READ overlay NOTIFY changed)
     Q_PROPERTY(toccata::KeyScreen* keys READ keys CONSTANT)
+    Q_PROPERTY(toccata::PrintScreen* printing READ printScreen CONSTANT)
     Q_PROPERTY(toccata::Appearance* view READ viewPointer CONSTANT)
     Q_PROPERTY(QVariantList keypad READ keypad NOTIFY changed)
     Q_PROPERTY(int keypadPage READ keypadPage NOTIFY changed)
@@ -57,7 +60,7 @@ public:
     Q_ENUM(Page)
 
     // What lies over the page.
-    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay };
+    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay, PrintOverlay };
     Q_ENUM(Overlay)
 
     // A question with buttons, each with a key. The first is what Enter does.
@@ -73,6 +76,7 @@ public:
     // A file to ask the user for.
     struct FileWish {
         bool saving = false;
+        bool folder = false; // a folder instead of a file
         QString suggestion; // a folder, or when saving a file; a name alone goes to the documents folder
         QString filter;
         QString suffix;
@@ -107,6 +111,7 @@ public:
 
     Overlay overlay() const { return m_overlay; }
     KeyScreen* keys() { return &m_keys; }
+    PrintScreen* printScreen() { return &m_print; }
     const Appearance& view() const { return m_view; }
     Appearance* viewPointer() { return &m_view; }
     // The keys of the number pad and what they do now, as {key, symbol, text, title, other, on, row,
@@ -131,6 +136,7 @@ public:
     // it cannot run now.
     Q_INVOKABLE QVariantList paletteItems(const QString& filter) const;
     Q_INVOKABLE void runAction(int action); // in allActions()
+    Q_INVOKABLE void runCommand(const QString& command);
     Q_INVOKABLE void closeOverlay();
     Q_INVOKABLE void answer(const QString& text);
     Q_INVOKABLE void answerChoice(const QVariant& value);
@@ -156,10 +162,14 @@ public:
     const Editor& editor() const { return m_editor; }
     Moment playPosition() const { return m_player.position(); }
     bool hasUnsavedChanges() const;
+    QString documentName() const;
+    // Where to save something with this name: next to the score.
+    QString suggestedFile(const QString& name) const;
 
 Q_SIGNALS:
     void changed();
     void startItemsChanged();
+    void folderWanted(const QUrl& suggestion);
     void fileWanted(bool saving, const QUrl& suggestion, const QString& filter, const QString& suffix);
     // For screen readers: what just changed.
     void announce(const QString& text);
@@ -176,6 +186,8 @@ private:
     void open() override;
     void save() override;
     void saveAs() override;
+    void exportMusicXml() override;
+    void print() override;
 
     void showPalette() override;
     void showKeys() override;
@@ -201,7 +213,6 @@ private:
     void showScore(Score score, const QString& path, bool isSaved);
     void autosave();
     void refreshStart();
-    QString documentName() const;
 
     AppOptions m_options;
     Documents m_documents;
@@ -213,6 +224,7 @@ private:
     QString m_notice;
     bool m_noticeIsError = false;
     KeyScreen m_keys;
+    PrintScreen m_print;
     Overlay m_overlay = NoOverlay;
     QString m_spoken; // the last position that was announced
     bool m_spokenWriting = false;

@@ -38,8 +38,10 @@ TEST_CASE("Pages hold their systems, in order")
                     REQUIRE(system.highest >= l.systems[s - 1].lowest - 0.001);
             }
             REQUIRE(bar == random.score.barCount());
-            for (const Glyph& g : l.glyphs)
-                REQUIRE((g.at.x > -3 && g.at.x < 109));
+            for (const Glyph& g : l.glyphs) {
+                INFO("symbol " << std::hex << uint32_t(g.symbol) << std::dec << " at " << g.at.x << ", " << g.at.y << " scale " << g.scale << " bars " << random.score.barCount());
+                REQUIRE((g.at.x > -6 && g.at.x < 109)); // a tall brace may reach into the margin
+            }
         }
     }
 }

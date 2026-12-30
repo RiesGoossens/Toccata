@@ -7,6 +7,7 @@ get_filename_component(app "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
 # it does not find its helper programs in conda-forge's folders.)
 set(qt "${env_dir}/Library/lib/qt6")
 file(COPY "${qt}/plugins/platforms/qwindows.dll" DESTINATION "${app}/plugins/platforms")
+file(COPY "${qt}/plugins/printsupport/windowsprintersupport.dll" DESTINATION "${app}/plugins/printsupport")
 file(COPY "${qt}/qml/QtQml" DESTINATION "${app}/qml")
 file(GLOB quick "${qt}/qml/QtQuick/*.*" "${qt}/qml/QtQuick/qmldir")
 file(COPY ${quick} "${qt}/qml/QtQuick/Window" "${qt}/qml/QtQuick/Layouts" "${qt}/qml/QtQuick/Templates"

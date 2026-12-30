@@ -14,7 +14,7 @@ Rectangle {
     }
 
     visible: buttons.length > 0
-    width: Math.max(Theme.px(420), content.implicitWidth + Theme.px(40))
+    width: Math.min(parent.width - 40, Math.max(Theme.px(420), Math.min(Theme.px(680), content.implicitWidth + Theme.px(40))))
     height: content.implicitHeight + 40
     radius: 8
     color: Theme.paper
