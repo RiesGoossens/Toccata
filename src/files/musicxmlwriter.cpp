@@ -2,6 +2,7 @@
 
 #include "files/musicxmlnames.h"
 #include "model/notation.h"
+#include "model/repeats.h"
 
 #include <algorithm>
 #include <map>
@@ -101,7 +102,12 @@ private:
         m_octave = m_score.staves[size_t(first)]->instrument.clef == Clef::Treble8Below ? 1 : 0;
         for (int bar = 0; bar < m_score.barCount(); ++bar) {
             xml_node measure = add(part, "measure");
-            measure.append_attribute("number") = bar + 1;
+            const bool pickup = m_score.barInfo[size_t(bar)].pickup;
+            const std::string number = std::to_string(m_score.barNumber(bar));
+            measure.append_attribute("number") = (pickup && bar > 0 ? "X" + number : number).c_str();
+            if (pickup)
+                measure.append_attribute("implicit") = "yes";
+            writeLeftBarline(measure, bar);
             writeAttributes(measure, first, last, bar);
             if (withTempo)
                 writeTempo(measure, bar);
@@ -121,12 +127,73 @@ private:
                     writeVoice(measure, staff, bar, events, voice == 0 ? signs[size_t(staff - first)][bar] : std::vector<Sign>());
                 }
             }
-            if (bar == m_score.barCount() - 1) {
-                xml_node line = add(measure, "barline");
-                line.append_attribute("location") = "right";
-                add(line, "bar-style", "light-heavy");
-            }
+            if (withTempo)
+                writeSignsAfter(measure, bar);
+            writeRightBarline(measure, bar);
         }
+    }
+
+    void writeEnding(xml_node line, unsigned endings, const char* type)
+    {
+        xml_node node = add(line, "ending");
+        node.append_attribute("number") = endingsText(endings).c_str();
+        node.append_attribute("type") = type;
+    }
+
+    void writeLeftBarline(xml_node measure, int bar)
+    {
+        const BarInfo& info = m_score.barInfo[size_t(bar)];
+        const bool ending = info.endings && barsOfEnding(m_score, bar).first == bar;
+        if (!info.repeatStart && !ending)
+            return;
+        xml_node line = add(measure, "barline");
+        line.append_attribute("location") = "left";
+        if (info.repeatStart)
+            add(line, "bar-style", "heavy-light");
+        if (ending)
+            writeEnding(line, info.endings, "start");
+        if (info.repeatStart)
+            add(line, "repeat").append_attribute("direction") = "forward";
+    }
+
+    void writeRightBarline(xml_node measure, int bar)
+    {
+        const BarInfo& info = m_score.barInfo[size_t(bar)];
+        const bool last = bar == m_score.barCount() - 1;
+        const bool ending = info.endings && barsOfEnding(m_score, bar).second == bar + 1;
+        if (!last && !ending && !info.repeatEnd)
+            return;
+        xml_node line = add(measure, "barline");
+        line.append_attribute("location") = "right";
+        if (last || info.repeatEnd)
+            add(line, "bar-style", "light-heavy");
+        if (ending)
+            writeEnding(line, info.endings, info.repeatEnd ? "stop" : "discontinue");
+        if (info.repeatEnd) {
+            xml_node repeat = add(line, "repeat");
+            repeat.append_attribute("direction") = "backward";
+            if (info.repeatEnd > 2)
+                repeat.append_attribute("times") = info.repeatEnd;
+        }
+    }
+
+    // Each sign says in words or as a symbol what players see, and in an attribute what programs play.
+    void writeSignsAfter(xml_node measure, int bar)
+    {
+        const BarInfo& info = m_score.barInfo[size_t(bar)];
+        const auto words = [&](const std::string& text, const char* attribute, const char* value) {
+            xml_node node = direction(measure, "above");
+            add(add(node, "direction-type"), "words", text);
+            add(node, "sound").append_attribute(attribute) = value;
+        };
+        if (info.signs & ToCoda)
+            words(signText(ToCoda), "tocoda", "coda");
+        if (info.signs & Fine)
+            words(signText(Fine), "fine", "yes");
+        if (info.jump == Jump::DaCapo || info.jump == Jump::DaCapoAlFine || info.jump == Jump::DaCapoAlCoda)
+            words(jumpText(info.jump), "dacapo", "yes");
+        else if (info.jump != Jump::None)
+            words(jumpText(info.jump), "dalsegno", "segno");
     }
 
     // The marks of a staff by bar, and the ends of its hairpins. Hairpins at the same time need
@@ -182,14 +249,7 @@ private:
         if (last > first)
             add(attributes, "staves", last - first + 1);
         for (int staff = first; staff <= last; ++staff) {
-            const Clef clef = m_score.staves[size_t(staff)]->instrument.clef;
-            xml_node node = add(attributes, "clef");
-            if (last > first)
-                node.append_attribute("number") = staff - first + 1;
-            add(node, "sign", clef == Clef::Bass ? "F" : clef == Clef::Alto ? "C" : "G");
-            add(node, "line", clef == Clef::Bass ? 4 : clef == Clef::Alto ? 3 : 2);
-            if (clef == Clef::Treble8Below)
-                add(node, "clef-octave-change", -1);
+            writeClef(attributes, m_score.clefAt(staff, {0, 0}), last > first ? staff - first + 1 : 0);
         }
         const Instrument& instrument = m_score.staves[size_t(first)]->instrument;
         const int steps = instrument.writtenSteps - 7 * m_octave;
@@ -201,6 +261,17 @@ private:
             if (steps / 7 != 0)
                 add(node, "octave-change", -steps / 7);
         }
+    }
+
+    static void writeClef(xml_node attributes, Clef clef, int number)
+    {
+        xml_node node = add(attributes, "clef");
+        if (number > 0)
+            node.append_attribute("number") = number;
+        add(node, "sign", clef == Clef::Bass ? "F" : clef == Clef::Alto || clef == Clef::Tenor ? "C" : "G");
+        add(node, "line", clef == Clef::Bass || clef == Clef::Tenor ? 4 : clef == Clef::Alto ? 3 : 2);
+        if (clef == Clef::Treble8Below)
+            add(node, "clef-octave-change", -1);
     }
 
     xml_node direction(xml_node measure, const char* placement)
@@ -215,6 +286,13 @@ private:
         if (const std::string mark = m_score.rehearsalMark(bar); !mark.empty())
             add(add(direction(measure, "above"), "direction-type"), "rehearsal", mark);
         const BarInfo& info = m_score.barInfo[size_t(bar)];
+        for (const auto& [sign, name] : {std::pair(Segno, "segno"), std::pair(Coda, "coda")}) {
+            if (!(info.signs & sign))
+                continue;
+            xml_node node = direction(measure, "above");
+            add(add(node, "direction-type"), name);
+            add(node, "sound").append_attribute(name) = name;
+        }
         if (info.tempo <= 0)
             return;
         xml_node node = direction(measure, "above");
@@ -303,8 +381,25 @@ private:
             for (; sign < signs.size() && signs[sign].at < end; ++sign)
                 writeSign(measure, staff, bar, signs[sign], now);
         };
+        // Of the staff, so once for all its voices.
+        const std::vector<ClefChange> none;
+        const std::vector<ClefChange>& clefs = m_voice % 4 == 0 ? m_score.bar(staff, bar).clefs : none;
+        size_t clef = 0;
+        const auto clefsBefore = [&](Fraction end, Fraction now) {
+            for (; clef < clefs.size() && clefs[clef].at < end; ++clef) {
+                if (bar == 0 && clefs[clef].at == Fraction(0))
+                    continue; // it is the first one already
+                const int wait = ticks(clefs[clef].at - now);
+                if (wait > 0)
+                    add(add(measure, "forward"), "duration", wait);
+                writeClef(add(measure, "attributes"), clefs[clef].clef, m_number);
+                if (wait > 0)
+                    add(add(measure, "backup"), "duration", wait);
+            }
+        };
         if (events.empty()) {
             signsBefore(length, 0);
+            clefsBefore(length, 0);
             xml_node note = add(measure, "note");
             add(note, "rest").append_attribute("measure") = "yes";
             add(note, "duration", ticks(length));
@@ -316,6 +411,7 @@ private:
         Fraction now;
         for (size_t i = 0; i < events.size(); ++i) {
             signsBefore(now + events[i].length(), now);
+            clefsBefore(now + events[i].length(), now);
             const bool tripletStarts = events[i].triplet && (i == 0 || events[i - 1].triplet != events[i].triplet);
             const bool tripletEnds = events[i].triplet && (i + 1 == events.size() || events[i + 1].triplet != events[i].triplet);
             writeEvent(measure, staff, bar, events, i, now, beams[i], tripletStarts, tripletEnds);
@@ -341,11 +437,50 @@ private:
         return out;
     }
 
+    void writePitch(xml_node node, int staff, int bar, const Note& note)
+    {
+        const Pitch pitch = m_score.written(staff, bar, note.pitch());
+        xml_node p = add(node, "pitch");
+        add(p, "step", std::string(1, "CDEFGAB"[pitch.step]));
+        if (pitch.alter != 0)
+            add(p, "alter", pitch.alter);
+        add(p, "octave", pitch.octave - m_octave);
+    }
+
+    void writeGraces(xml_node measure, int staff, int bar, const std::vector<Grace>& graces)
+    {
+        int beams = graces.size() > 1 ? 9 : 0;
+        for (const Grace& grace : graces)
+            beams = std::min(beams, std::max(0, int(grace.value) - int(NoteValue::Quarter)));
+        for (size_t i = 0; i < graces.size(); ++i) {
+            for (const Note& note : graces[i].notes) {
+                const bool isFirst = &note == &graces[i].notes.front();
+                xml_node node = add(measure, "note");
+                xml_node grace = add(node, "grace");
+                if (graces[i].slash)
+                    grace.append_attribute("slash") = "yes";
+                if (!isFirst)
+                    add(node, "chord");
+                writePitch(node, staff, bar, note);
+                add(node, "voice", m_voice + 1);
+                add(node, "type", valueNames[int(graces[i].value)]);
+                if (m_number > 0)
+                    add(node, "staff", m_number);
+                for (int level = 0; isFirst && level < beams; ++level) {
+                    xml_node beam = add(node, "beam");
+                    beam.append_attribute("number") = level + 1;
+                    beam.text().set(i == 0 ? "begin" : i + 1 == graces.size() ? "end" : "continue");
+                }
+            }
+        }
+    }
+
     void writeEvent(xml_node measure, int staff, int bar, const std::vector<Event>& events, size_t index, Fraction now,
                     const std::vector<const char*>& beams, bool tripletStarts, bool tripletEnds)
     {
         const Event& event = events[index];
         const std::vector<Pitch> tied = tiedInto(staff, bar, events, index);
+        writeGraces(measure, staff, bar, event.graces);
         for (size_t n = 0; n < std::max<size_t>(1, event.notes.size()); ++n) {
             xml_node node = add(measure, "note");
             const Note* note = event.isRest() ? nullptr : &event.notes[n];
@@ -354,12 +489,7 @@ private:
                 add(node, "chord");
             bool tieEnds = false;
             if (note) {
-                const Pitch pitch = m_score.written(staff, bar, note->pitch());
-                xml_node p = add(node, "pitch");
-                add(p, "step", std::string(1, "CDEFGAB"[pitch.step]));
-                if (pitch.alter != 0)
-                    add(p, "alter", pitch.alter);
-                add(p, "octave", pitch.octave - m_octave);
+                writePitch(node, staff, bar, *note);
                 tieEnds = std::ranges::find(tied, note->pitch()) != tied.end();
             } else {
                 add(node, "rest");
@@ -423,6 +553,10 @@ private:
                     add(list, "staccato");
                 if (event.articulations & Tenuto)
                     add(list, "tenuto");
+            }
+            for (const auto& [ornament, name] : ornamentNames) {
+                if (event.articulations & ornament)
+                    add(add(all, "ornaments"), name);
             }
             if (event.articulations & Fermata)
                 add(all, "fermata");

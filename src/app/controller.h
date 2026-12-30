@@ -13,6 +13,8 @@
 #include <QUrl>
 #include <QVariantList>
 #include <functional>
+#include <memory>
+#include <vector>
 
 class QKeyEvent;
 
@@ -64,6 +66,8 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QQuickWindow* front READ front WRITE setFront NOTIFY frontChanged) // told by the window
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(QVariantMap choice READ choice NOTIFY changed)
+    Q_PROPERTY(QVariantList tabs READ tabs NOTIFY changed)
+    Q_PROPERTY(int currentTab READ currentTab NOTIFY changed)
     Q_PROPERTY(QVariantList startItems READ startItems NOTIFY startItemsChanged)
 
 public:
@@ -119,6 +123,12 @@ public:
     QVariantMap choice() const;
     // The start screen's list, as {kind, title, detail, key}.
     QVariantList startItems() const { return m_startItems; }
+    // The open scores, as {id, name, detail, unsaved}.
+    QVariantList tabs() const;
+    int currentTab() const { return m_current; }
+    // Of the score that is shown. Every open score has its own; 0 if there is none.
+    int scoreId() const { return m_open.empty() ? 0 : now().id; }
+    bool isOpen(int scoreId) const { return tabOf(scoreId) >= 0; }
 
     Overlay overlay() const { return m_overlay; }
     KeyScreen* keys() { return &m_keys; }
@@ -180,6 +190,10 @@ public:
     // Answers that match the text, as {name, value}: staves to send to or instruments to add.
     Q_INVOKABLE QVariantList choices(const QString& filter) const;
 
+    // For the mouse. They do nothing while something else waits for the user.
+    Q_INVOKABLE void showTab(int scoreId);
+    Q_INVOKABLE void closeTab(int scoreId);
+
     Q_INVOKABLE void choose(int button);
     Q_INVOKABLE void activateStartItem(int index);
     Q_INVOKABLE void discardStartItem(int index);
@@ -228,6 +242,8 @@ private:
     void saveAs() override;
     void exportMusicXml() override;
     void print() override;
+    void closeScore() override;
+    void turnScore(int by) override;
 
     void showPalette() override;
     void showKeys() override;
@@ -256,14 +272,39 @@ private:
     // The best key for an action, for people, or an empty string.
     QString keyFor(const std::string& command, const Args& args = {}) const;
     void speak();
-    // Runs the action once unsaved changes are saved or given up.
+    // A score that is open in a tab.
+    struct OpenScore {
+        int id = 0;
+        int number = 0; // tells scores without a name apart
+        Editor::Session session; // while another one is shown; that one is in m_editor
+        QString path;               // empty until the score is saved
+        std::optional<Score> saved; // as it is in the file; nothing for recovered work
+        std::optional<Score> autosaved;
+        std::unique_ptr<Documents::Copy> copy;
+    };
+    OpenScore& now() { return m_open[size_t(m_current)]; }
+    const OpenScore& now() const { return m_open[size_t(m_current)]; }
+    const Score& scoreOf(const OpenScore& open) const;
+    bool isUnsaved(const OpenScore& open) const;
+    QString nameOf(const OpenScore& open) const;
+    int tabOf(int scoreId) const; // -1 if it is not open
+    int tabWithFile(const QString& path) const;
+    void show(int tab);
+    void remove(int tab);
+    bool waits() const { return m_choice || m_overlay != NoOverlay || asking(); }
+    // Puts the score that is shown aside, for another one.
+    void putAside();
+
+    // Runs the action once unsaved changes of the score that is shown are saved or given up.
     void leaveScore(const Action& next);
+    // Asks about every open score with unsaved changes, except those that the user gave up.
+    void leaveAll(const QList<int>& givenUp);
     void saveThen(const Action& next);
     void chooseScore(bool saving, const Action& next);
     void saveTo(const QString& path, const Action& next);
     bool openFile(const QString& path);
-    void recover(const Documents::Recovered& copy);
-    void showScore(Score score, const QString& path, bool isSaved);
+    void recover(const QList<Documents::Recovered>& copies);
+    void addScore(Score score, const QString& path, bool isSaved);
     void autosave();
     void refreshStart();
 
@@ -287,10 +328,9 @@ private:
     bool m_altAlone = false; // Alt went down and nothing else happened since
 
     Page m_page = StartPage;
-    bool m_hasScore = false;
-    QString m_path;               // empty until the score is saved
-    std::optional<Score> m_saved; // as it is in the file; nothing for recovered work
-    std::optional<Score> m_autosaved;
+    std::vector<OpenScore> m_open; // in the order of the tabs
+    int m_current = 0;
+    int m_lastId = 0;
     QTimer m_autosaveTimer;
     std::optional<Choice> m_choice;
     std::function<void(const QString&)> m_afterDialog;

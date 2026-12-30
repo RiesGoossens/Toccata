@@ -18,6 +18,15 @@ struct LyricsWritten {
 // the lyric that lyricsFrom() returned is removed.
 LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, const std::vector<std::string>& syllables);
 
+// Grace notes from "D5 E5", as written; notes joined by + sound together. Without an octave, each goes
+// near the note after it, and without a sharp, flat or n (natural) it follows the key. One is short,
+// with a slash; several are not. nullopt if a word is not a note, or too high or too low.
+std::optional<std::vector<Grace>> gracesFromText(const Score& score, int staff, int voice, Moment at, const std::string& text);
+// The reverse, for the note at a moment.
+std::string gracesAt(const Score& score, int staff, int voice, Moment at);
+// Gives the note at a moment these grace notes instead of its old ones.
+Score withGraces(const Score& score, int staff, int voice, Moment at, std::vector<Grace> graces);
+
 // "bbm7/ab" as "Bbm7/Ab". nullopt if it does not start with a note name; "N.C." is allowed.
 std::optional<std::string> chordFromText(const std::string& text);
 std::string transposeChord(const std::string& chord, int steps, int semitones);

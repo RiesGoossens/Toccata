@@ -1,6 +1,7 @@
 #include "commands/editor.h"
 
 #include "model/notation.h"
+#include "model/repeats.h"
 
 namespace toccata {
 
@@ -21,6 +22,19 @@ void Editor::open(Score score)
     anchor.reset();
     m_undo.clear();
     m_redo.clear();
+}
+
+void Editor::swap(Session& kept)
+{
+    if (transport)
+        transport->stop();
+    std::swap(doc, kept.doc);
+    std::swap(mode, kept.mode);
+    std::swap(anchor, kept.anchor);
+    m_undo.swap(kept.undo);
+    m_redo.swap(kept.redo);
+    inputAccidental.reset();
+    inputTriplet = false;
 }
 
 Moment Editor::currentMoment() const
@@ -66,7 +80,7 @@ std::string Editor::describePosition() const
     std::string out = score().staffName(doc.staff);
     if (at.bar >= score().barCount())
         return out + ", end of score";
-    out += ", bar " + std::to_string(at.bar + 1);
+    out += ", " + score().barName(at.bar);
     if (const std::string mark = score().rehearsalMark(at.bar); !mark.empty())
         out += " at mark " + mark;
     if (doc.voice > 0 || score().bar(doc.staff, at.bar).voices.size() > 1)
@@ -79,6 +93,21 @@ std::string Editor::describePosition() const
             : mark.kind == Mark::Dynamic  ? ", " + mark.text
             : mark.kind == Mark::Crescendo ? ", crescendo"
                                            : ", diminuendo";
+    }
+    static const std::map<Clef, const char*> clefs = {
+        {Clef::Treble, "treble"}, {Clef::Treble8Below, "treble"}, {Clef::Alto, "alto"}, {Clef::Tenor, "tenor"}, {Clef::Bass, "bass"}};
+    if (const Clef clef = score().clefAt(doc.staff, at); clef != score().clefBefore(doc.staff, at))
+        extra += std::string(", change to ") + clefs.at(clef) + " clef";
+    if (const BarInfo& info = score().barInfo[at.bar]; at.offset == Fraction(0)) {
+        extra += info.repeatStart ? ", start of repeat" : "";
+        extra += info.endings ? ", ending " + endingsText(info.endings) : "";
+        for (Sign sign : {Segno, Coda, ToCoda, Fine}) {
+            if (info.signs & sign)
+                extra += ", " + signText(sign) + (sign == ToCoda || sign == Fine ? " after this bar" : "");
+        }
+        extra += info.repeatEnd ? ", end of repeat after this bar" : "";
+        extra += info.repeatEnd > 2 ? " (" + std::to_string(info.repeatEnd) + " times)" : "";
+        extra += info.jump != Jump::None ? ", " + jumpText(info.jump) + " after this bar" : "";
     }
     const Event* event = currentEvent();
     if (!event)
@@ -98,11 +127,14 @@ std::string Editor::describePosition() const
     if (event->triplet)
         out += " in a triplet";
     static const std::pair<Articulation, const char*> articulations[] = {
-        {Staccato, ", staccato"}, {Tenuto, ", tenuto"}, {Accent, ", accent"}, {Marcato, ", marcato"}, {Fermata, ", fermata"}};
+        {Staccato, ", staccato"}, {Tenuto, ", tenuto"}, {Accent, ", accent"}, {Marcato, ", marcato"}, {Fermata, ", fermata"},
+        {Trill, ", trill"}, {Turn, ", turn"}, {InvertedTurn, ", inverted turn"}, {Mordent, ", mordent"}, {ShortTrill, ", short trill"}};
     for (const auto& [articulation, name] : articulations) {
         if (event->articulations & articulation)
             out += name;
     }
+    if (!event->graces.empty())
+        out += (event->graces.size() == 1 ? ", grace note " : ", grace notes ") + gracesAt(score(), doc.staff, doc.voice, at);
     if (event->slurEnd)
         out += ", end of slur";
     if (event->slurStart)

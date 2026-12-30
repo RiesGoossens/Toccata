@@ -66,6 +66,14 @@ Score withKey(const Score& score, int first, int end, int fifths);
 // their pitch and length; those that now cross a barline are split and tied. The number of bars can change.
 Score withTime(const Score& score, int first, int end, int beats, int beatUnit);
 
+// Gives a staff another clef from a moment on, up to `end` or else to the next change. Without a clef,
+// takes changes away. The notes keep their pitch.
+Score withClef(const Score& score, int staff, Moment at, std::optional<Moment> end, std::optional<Clef> clef);
+
+// Adds a pickup bar at the start, or makes it longer or shorter at its front. Length 0 removes it, or
+// if it has music, makes it a whole bar. nullopt if the music does not fit.
+std::optional<Score> withPickup(const Score& score, Fraction length);
+
 // Removes ties that do not lead to the same pitch, and slurs without a start or an end.
 Score withoutBrokenTies(const Score& score);
 

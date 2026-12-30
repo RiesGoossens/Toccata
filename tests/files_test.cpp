@@ -49,6 +49,8 @@ TEST_CASE("Saving and opening gives back exactly the same score")
         REQUIRE(read.barInfo == random.score.barInfo);
         for (int staff = 0; staff < read.staffCount(); ++staff) {
             REQUIRE(describeStaff(read, staff) == describeStaff(random.score, staff));
+            for (int bar = 0; bar < read.barCount(); ++bar)
+                REQUIRE(read.bar(staff, bar).clefs == random.score.bar(staff, bar).clefs);
             REQUIRE(read.staves[staff]->instrument == random.score.staves[staff]->instrument);
         }
     }
@@ -92,7 +94,7 @@ TEST_CASE("Changed files are refused or give a sound score, and never crash")
 TEST_CASE("Each kind of damage has its own message")
 {
     const std::string text = writeScore(sample());
-    CHECK(errorFor(replaced(text, "\"version\": 2", "\"version\": 3")).find("newer version") != std::string::npos);
+    CHECK(errorFor(replaced(text, "\"version\": 3", "\"version\": 4")).find("newer version") != std::string::npos);
     CHECK(errorFor("{}").find("not a Toccata file") != std::string::npos);
     CHECK(errorFor("[1,2]").find("not a Toccata file") != std::string::npos);
     CHECK(errorFor(replaced(text, "\"length\":\"4\"", "\"length\":\"2\"")).find("too long") != std::string::npos);

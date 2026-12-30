@@ -38,10 +38,22 @@ TEST_CASE("A new time signature keeps every sound at its time")
         // Tempo changes go to the start of the new bar that they fall in, which is another place.
         for (int bar = 1; bar < random.score.barCount(); ++bar)
             random.score.barInfo[size_t(bar)].tempo = 0;
+        // Repeats go to the nearest barline, and ornaments depend on the length of the first of the tied notes.
+        Score score = mapNotes(random.score, {0, {0, 0}, {random.score.barCount(), 0}, 2}, [](Event& e, int, Moment) {
+            e.graces.clear();
+            e.articulations &= ~ornaments;
+        });
+        for (BarInfo& info : score.barInfo) {
+            info.repeatStart = false;
+            info.repeatEnd = 0;
+            info.endings = 0;
+            info.signs = 0;
+            info.jump = Jump::None;
+        }
         for (const auto& [beats, unit] : {std::pair(3, 4), std::pair(6, 8), std::pair(7, 8), std::pair(4, 4)}) {
-            const Score changed = withTime(random.score, 0, random.score.barCount(), beats, unit);
+            const Score changed = withTime(score, 0, score.barCount(), beats, unit);
             REQUIRE(problemsIn(changed) == "");
-            const Sequence a = makeSequence(random.score);
+            const Sequence a = makeSequence(score);
             const Sequence b = makeSequence(changed);
             REQUIRE(a.notes.size() == b.notes.size());
             for (size_t n = 0; n < a.notes.size(); ++n) {

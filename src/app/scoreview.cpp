@@ -115,6 +115,13 @@ void ScoreView::refresh()
 {
     if (!m_controller || width() <= 0 || height() <= 0)
         return;
+    if (const int id = m_controller->scoreId(); id != m_scoreId) {
+        std::erase_if(m_scrolls, [this](const auto& other) { return !m_controller->isOpen(other.first); });
+        m_scrolls[m_scoreId] = m_scroll;
+        const auto known = m_scrolls.find(id);
+        m_scroll = known == m_scrolls.end() ? QPointF() : known->second;
+        m_scoreId = id;
+    }
     updateLayout();
     const Document& doc = m_controller->editor().doc;
     if (m_controller->playing()) {
@@ -337,12 +344,12 @@ void ScoreView::mousePressEvent(QMouseEvent* event)
     if (!hit)
         return;
     const Moment at = writePlace(*hit);
-    const Instrument& instrument = m_controller->editor().score().staves[hit->staff]->instrument;
+    const int middle = m_controller->editor().score().middleLineAt(hit->staff, at);
     m_controller->perform("note.place",
                           {{"staff", std::to_string(hit->staff)},
                            {"bar", std::to_string(at.bar)},
                            {"offset", std::to_string(at.offset.num()) + "/" + std::to_string(at.offset.den())},
-                           {"position", std::to_string(middleLine(instrument.clef) + hit->fromMiddle)}});
+                           {"position", std::to_string(middle + hit->fromMiddle)}});
 }
 
 void ScoreView::mouseMoveEvent(QMouseEvent* event)

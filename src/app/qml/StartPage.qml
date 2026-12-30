@@ -187,7 +187,7 @@ Rectangle {
                             color: Theme.ink
                             elide: Text.ElideRight
                             font.pixelSize: Theme.px(16)
-                            font.bold: entry.modelData.kind === "recovered"
+                            font.bold: entry.modelData.kind.startsWith("recover")
                         }
                         Text {
                             Layout.fillWidth: true
@@ -223,7 +223,7 @@ Rectangle {
             spacing: Theme.px(14)
             Repeater {
                 model: [["↑ ↓", qsTr("Choose")], ["Enter", qsTr("Open")]].concat(
-                    page.app.startItems[0]?.kind === "recovered" ? [["Delete", qsTr("Delete recovered work")]] : [])
+                    page.app.startItems[0]?.kind.startsWith("recover") ? [["Delete", qsTr("Delete recovered work")]] : [])
                 Row {
                     required property var modelData
                     spacing: Theme.px(6)

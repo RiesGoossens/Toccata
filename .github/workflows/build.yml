@@ -42,7 +42,7 @@ jobs:
       # the floating Keypad, which must not take the keyboard from the score.
       - run: New-Item -ItemType Directory pictures | Out-Null
         shell: pwsh
-      - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign]" --durations yes
+      - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign],[tabs]" --durations yes
         timeout-minutes: 4 # a window that waits for a mouse or a key would wait forever
         env:
           QT_QPA_PLATFORM: windows

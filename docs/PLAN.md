@@ -8,8 +8,9 @@
 | 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 (fed885c) |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | Done, version 0.5.0 |
 | 6 | **Interface redesign** (below) | Done, version 0.6.0 |
-| 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
-| 7 | **Later list** (was 6): score tabs, linked parts, pickup bars, repeats, clef changes, grace notes and ornaments (all of which MusicXML import leaves out for now), multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+| 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
+| 1.0 | **Installer and releases** (below) | Not started. Comes after milestone 7 |
+| Later | **Later list:** linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
 
@@ -26,7 +27,7 @@ Each milestone starts only after your go-ahead.
 
 # Version 1.0: installer and releases
 
-I suggest this after milestone 6, because the app's icon comes from the redesign.
+This comes after milestone 7.
 
 - **`Toccata-1.0.0-Setup.exe`**, made with Inno Setup: free, and already on GitHub's Windows machines. It packs the same folder as the zip.
 - Installs for the current user, so no administrator password is needed. Start menu entry, optional desktop icon, uninstaller.
@@ -37,6 +38,17 @@ I suggest this after milestone 6, because the app's icon comes from the redesign
 - **What's new in the app:** shown once, the first time you open the app after an update, with every version since the one you had. Not after a first install. It closes with `Esc`, a screen reader reads it, and `Ctrl+K` opens it again.
 - **Check in the build:** install silently, start the app, install over it, uninstall, and confirm that settings are still there.
 - **Windows warning:** an unsigned installer shows "unknown publisher". SignPath offers free signing to open-source projects that qualify, so look into that first. Paid certificates are the alternative.
+
+# Milestone 7: several scores and more notation
+
+You decided on 30 December 2026 to do both parts in one version, 0.7.0, before 1.0.
+
+- **Tabs.** Every open score has its own undo history, place, file and recovery copy. Copied music, note length and zoom are shared.
+- **No question when you open or start another score**, because nothing closes. Closing a score asks, and leaving the app asks about each unsaved score in turn.
+- **A file is open in one tab only.** Opening it again goes to that tab, and saving another score over it is refused.
+- **Crash recovery** offers all scores at once, or one by one.
+- **File format 3.** Older versions of the app refuse these files and say so, instead of losing the repeats.
+- **Left for later:** glissandos, arpeggios, tremolos, accidentals on ornaments, percussion, 8va lines, and moving tabs by dragging.
 
 # Milestone 6: interface redesign
 
@@ -86,7 +98,7 @@ Until then, milestones 4 and 5 add their commands to the action catalogue as usu
 
 - Page view replaces the continuous view, so there is no selector.
 - The rewind button is in 0.6.0.
-- Score tabs are not in 0.6.0. You like the idea, so they are on the later list.
+- Score tabs are not in 0.6.0. They came in 0.7.0.
 - New installations follow Windows (the default below).
 
 After trying 0.6.0 you also decided:
@@ -98,7 +110,6 @@ After trying 0.6.0 you also decided:
 
 ## Not approved: ask before building
 
-- **Score tabs.** The app holds one score at a time, so this affects saving, recovery and closing too. It is the largest item in the design.
 - **Menu items that need new features**, and a "Change its key" shortcut (`Ctrl+Enter`) in the palette.
 - **Instrument names under recent files.** The app shows the folder now.
 - **Table layout for key settings** with a column per mode, as in the mockup. The app now groups by mode.

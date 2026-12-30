@@ -21,6 +21,7 @@ QtObject {
     readonly property color cardEdge: pick("#e5e5e5", "#3a3a3a", "#b0b0b0")
     readonly property color hover: pick("#e9e9e9", "#383838", "#0b3a66")
     readonly property color toolbar: pick("#f3f4f6", "#2f3238", "#000000")
+    readonly property color tabs: pick("#dfe2e7", "#1f2126", "#000000") // behind the open scores
     readonly property color desk: pick("#c9cdd3", "#141518", "#000000")
     readonly property color ink: pick("#1f2328", "#e8eaed", "#ffffff")
     readonly property color quiet: pick("#57606a", "#b4bbc5", "#e6e6e6")

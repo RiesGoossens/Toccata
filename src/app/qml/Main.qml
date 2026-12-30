@@ -259,6 +259,12 @@ Window {
             }
         }
 
+        ScoreTabs {
+            Layout.fillWidth: true
+            visible: root.height >= Theme.px(430)
+            app: root.app
+        }
+
         ScoreView {
             id: score
             controller: root.app

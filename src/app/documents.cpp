@@ -16,6 +16,8 @@ constexpr int recentCount = 9;
 
 QString tr(const char* text) { return QCoreApplication::translate("Documents", text); }
 
+QString recoveryFolder(const QString& folder) { return folder + QStringLiteral("/recovery"); }
+
 QString settingsFile(const QString& folder) { return folder + QStringLiteral("/recent.ini"); }
 
 // The old file stays until the new one is complete.
@@ -32,15 +34,18 @@ QString write(const QString& path, const std::string& text)
 
 Documents::Documents(const QString& folder) : m_folder(folder)
 {
-    const QString recovery = folder + QStringLiteral("/recovery");
-    QDir().mkpath(recovery);
-    m_recovery = recovery + u'/' + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_lock = std::make_unique<QLockFile>(m_recovery + QStringLiteral(".lock"));
+    QDir().mkpath(recoveryFolder(folder));
+}
+
+Documents::Copy::Copy(const QString& folder)
+    : m_file(folder + u'/' + QUuid::createUuid().toString(QUuid::WithoutBraces))
+    , m_lock(std::make_unique<QLockFile>(m_file + QStringLiteral(".lock")))
+{
     m_lock->setStaleLockTime(0); // however long it runs, this session is alive until its process ends
     m_lock->tryLock();
 }
 
-Documents::~Documents() = default;
+std::unique_ptr<Documents::Copy> Documents::newCopy() const { return std::make_unique<Copy>(recoveryFolder(m_folder)); }
 
 QString Documents::load(const QString& path, Score& score, QStringList* remarks)
 {
@@ -96,11 +101,11 @@ QString Documents::fileName(QString text)
 QList<Documents::Recovered> Documents::recovered() const
 {
     QList<Recovered> out;
-    const QDir folder(m_folder + QStringLiteral("/recovery"));
+    const QDir folder(recoveryFolder(m_folder));
     // Tidies up after sessions that ended without anything to recover.
     for (const QFileInfo& info : folder.entryInfoList({QStringLiteral("*.lock")}, QDir::Files)) {
         const QString copy = info.path() + u'/' + info.completeBaseName();
-        if (copy != m_recovery && !QFile::exists(copy + QStringLiteral(".toccata"))) {
+        if (!QFile::exists(copy + QStringLiteral(".toccata"))) {
             QLockFile lock(info.filePath());
             lock.setStaleLockTime(0);
             if (lock.tryLock())
@@ -109,8 +114,6 @@ QList<Documents::Recovered> Documents::recovered() const
     }
     for (const QFileInfo& info : folder.entryInfoList({QStringLiteral("*.toccata")}, QDir::Files, QDir::Time)) {
         const QString copy = info.path() + u'/' + info.completeBaseName();
-        if (copy == m_recovery)
-            continue;
         QLockFile lock(copy + QStringLiteral(".lock"));
         lock.setStaleLockTime(0);
         if (!lock.tryLock())
@@ -129,9 +132,9 @@ QList<Documents::Recovered> Documents::recovered() const
     return out;
 }
 
-QString Documents::writeRecovery(const Score& score, const QString& original)
+QString Documents::Copy::write(const Score& score, const QString& original)
 {
-    const QString pathFile = m_recovery + QStringLiteral(".path");
+    const QString pathFile = m_file + QStringLiteral(".path");
     if (original.isEmpty()) {
         QFile::remove(pathFile);
     } else {
@@ -141,13 +144,13 @@ QString Documents::writeRecovery(const Score& score, const QString& original)
             file.commit();
         }
     }
-    return save(m_recovery + QStringLiteral(".toccata"), score);
+    return save(m_file + QStringLiteral(".toccata"), score);
 }
 
-void Documents::clearRecovery()
+void Documents::Copy::clear()
 {
-    QFile::remove(m_recovery + QStringLiteral(".toccata"));
-    QFile::remove(m_recovery + QStringLiteral(".path"));
+    QFile::remove(m_file + QStringLiteral(".toccata"));
+    QFile::remove(m_file + QStringLiteral(".path"));
 }
 
 void Documents::discard(const Recovered& copy)

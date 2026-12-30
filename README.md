@@ -3,11 +3,11 @@
 A music notation program that you can run entirely from the keyboard. Write music as fast as you can think it.
 
 This is an early version. You can write for strings, woodwinds, brass, piano and voices, with several
-voices on a staff, triplets, slurs, dynamics, lyrics and chord symbols. You can copy, repeat, send to another
+voices on a staff, triplets, slurs, dynamics, ornaments, grace notes, repeats, clef changes, lyrics and chord symbols. Several scores can be open at once, each in its own tab. You can copy, repeat, send to another
 instrument, transpose and listen, then print the score and its parts or exchange it with other programs. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
-![A song for soprano, clarinet and piano with lyrics, chord symbols and two voices in the right hand](docs/screenshot.png)
+![Two open scores in tabs, and a page with a pickup bar, repeats, endings, grace notes and ornaments](docs/screenshot.png)
 
 ## Try it on Windows
 
@@ -52,6 +52,8 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in, out, back to normal |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New, open, save, save as |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous open score |
+| `Ctrl+W` | Close the score |
 | `Ctrl+P` | Print, or save as PDF: the full score, all parts or one part |
 | `Ctrl+Shift+E` | Export as MusicXML |
 | `Ctrl+T` / `Ctrl+Shift+T` | Title / composer |
@@ -59,6 +61,7 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `Shift+M` | Tempo from this bar on (`120`, `Allegro 120`; empty removes it) |
 | `Alt+1` – `Alt+4` | Voice |
 | `;` then a key | Markings, see below |
+| `/` then a key | Repeats, clefs and the pickup bar, see below |
 | `Ctrl+L` / `Ctrl+Shift+K` | Lyrics / chord symbols |
 | `Ctrl+I` / `Ctrl+Shift+I` | Add / remove an instrument |
 | `Ctrl+Shift+C` | Concert pitch on or off |
@@ -106,8 +109,26 @@ selection they act at once.
 | `C` / `D` | Crescendo, diminuendo |
 | `S` `T` `A` `M` `F` | Staccato, tenuto, accent, marcato, fermata |
 | `L` | Slur |
+| `W` `P` `O` `N` `I` | Trill, short trill, mordent, turn, inverted turn |
+| `G` / `H` | Grace notes before the note / with a slash or without |
 | `R` | Rehearsal mark |
 | `X` | Remove dynamics, slurs and articulations |
+
+**Repeats, clefs and the pickup bar** go on the selected bars, or else on the current one. A clef starts at the current note.
+
+| `/` then | |
+|---|---|
+| `R` | Repeat the selected bars |
+| `[` / `]` | Start / end of a repeat |
+| `X` | How often it is played |
+| `1` `2` `3` / `E` | Ending / another one, such as `1, 2` |
+| `S` / `O` | Segno / coda, at the start of the bar |
+| `U` / `F` | To Coda / Fine, at the end of the bar |
+| `D` `C` / `G` `H` | D.C. al Fine, al Coda / D.S. al Fine, al Coda |
+| `T` `B` `A` `N` / `0` | Treble, bass, alto or tenor clef / no clef change |
+| `P` | Pickup bar: `1` for one beat, or a length such as `3/8` |
+
+**Grace notes:** `D E` puts two before the note, and `D+F` one with two notes. Leave it empty to remove them.
 
 **Lyrics:** type the words for many notes at once. `Glo-ri-a` divides a word, and `_` holds a syllable for one more note.
 
@@ -133,7 +154,7 @@ prints. All parts together become one PDF file for each instrument, in a folder 
 player reads, and joins empty bars into one long rest.
 
 **MusicXML** is how notation programs exchange scores. `Ctrl+Shift+E` exports, and `Ctrl+O` also opens `.musicxml`, `.xml`
-and `.mxl` files. Toccata cannot show everything other programs can, such as repeats, grace notes, drums and clef changes. It then tells you
+and `.mxl` files. Toccata cannot show everything other programs can, such as drums, arpeggios and quintuplets. It then tells you
 what it left out or changed. The other program's file is never changed.
 
 ## Easier to see and hear

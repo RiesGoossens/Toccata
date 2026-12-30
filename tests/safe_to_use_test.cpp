@@ -244,8 +244,8 @@ TEST_CASE("A damaged file is refused and left alone", "[safe]")
     Typist keys(app.window());
     keys.type("i5c");
     keys.press(Qt::Key_O, Qt::ControlModifier);
-    keys.type("d"); // do not save
     CHECK(c.messageIsError());
+    CHECK(c.tabs().size() == 1);
     CHECK(c.hasUnsavedChanges());
     CHECK(describeStaff(c.editor().score(), 0).starts_with("C5/4")); // still the old score
     REQUIRE(file.open(QIODevice::ReadOnly));

@@ -33,6 +33,8 @@ std::string mainKeyName(const RawKey& raw)
     case Qt::Key_Right: return withModifiers(raw, "Right", true);
     case Qt::Key_Up: return withModifiers(raw, "Up", true);
     case Qt::Key_Down: return withModifiers(raw, "Down", true);
+    case Qt::Key_Tab: return withModifiers(raw, "Tab", true);
+    case Qt::Key_Backtab: return withModifiers(raw, "Tab", true);
     case Qt::Key_Home: return withModifiers(raw, "Home", true);
     case Qt::Key_End: return withModifiers(raw, "End", true);
     case Qt::Key_PageUp: return withModifiers(raw, "PageUp", true);

@@ -1,8 +1,10 @@
 #include "files/scorefile.h"
 
 #include "model/edit.h"
+#include "model/repeats.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -13,14 +15,16 @@ namespace {
 using Json = nlohmann::ordered_json;
 
 // Raise this when an older Toccata could misread the file.
-constexpr int currentVersion = 2;
+constexpr int currentVersion = 3;
 
 const char* const valueNames[] = {"1", "2", "4", "8", "16", "32", "64"};
 const std::pair<Clef, const char*> clefNames[] = {
-    {Clef::Treble, "treble"}, {Clef::Treble8Below, "treble8below"}, {Clef::Alto, "alto"}, {Clef::Bass, "bass"}};
+    {Clef::Treble, "treble"}, {Clef::Treble8Below, "treble8below"}, {Clef::Alto, "alto"}, {Clef::Tenor, "tenor"}, {Clef::Bass, "bass"}};
 
 const std::pair<Articulation, const char*> articulationNames[] = {
-    {Staccato, "staccato"}, {Tenuto, "tenuto"}, {Accent, "accent"}, {Marcato, "marcato"}, {Fermata, "fermata"}};
+    {Staccato, "staccato"}, {Tenuto, "tenuto"}, {Accent, "accent"}, {Marcato, "marcato"}, {Fermata, "fermata"},
+    {Trill, "trill"}, {Turn, "turn"}, {InvertedTurn, "invertedTurn"}, {Mordent, "mordent"}, {ShortTrill, "shortTrill"}};
+const std::pair<Sign, const char*> signNames[] = {{Segno, "segno"}, {Coda, "coda"}, {ToCoda, "toCoda"}, {Fine, "fine"}};
 const std::pair<Mark::Kind, const char*> markNames[] = {{Mark::Chord, "chord"}, {Mark::Dynamic, "dynamic"},
     {Mark::Crescendo, "crescendo"}, {Mark::Diminuendo, "diminuendo"}};
 
@@ -40,17 +44,32 @@ std::string dump(const Json& json)
     return json.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
+const char* nameOf(Clef clef)
+{
+    return std::ranges::find(clefNames, clef, &std::pair<Clef, const char*>::first)->second;
+}
+
+Json toJson(const Note& note)
+{
+    Json out{{"id", note.id}, {"pitch", note.pitch().name()}};
+    if (note.tiedToNext)
+        out["tie"] = true;
+    return out;
+}
+
 Json toJson(const Voice& voice)
 {
     Json events = Json::array();
     for (const Event& event : voice.events) {
         Json e{{"id", event.id},
                {"length", valueNames[int(event.duration.value)] + std::string(size_t(event.duration.dots), '.')}};
-        for (const Note& note : event.notes) {
-            Json n{{"id", note.id}, {"pitch", note.pitch().name()}};
-            if (note.tiedToNext)
-                n["tie"] = true;
-            e["notes"].push_back(std::move(n));
+        for (const Note& note : event.notes)
+            e["notes"].push_back(toJson(note));
+        for (const Grace& grace : event.graces) {
+            Json g{{"length", valueNames[int(grace.value)]}, {"slash", grace.slash}};
+            for (const Note& note : grace.notes)
+                g["notes"].push_back(toJson(note));
+            e["graceNotes"].push_back(std::move(g));
         }
         if (event.triplet)
             e["triplet"] = event.triplet;
@@ -79,7 +98,7 @@ Json toJson(const Bar& bar)
     Json voices = Json::array();
     for (const Voice& voice : bar.voices)
         voices.push_back(toJson(voice));
-    if (bar.marks.empty())
+    if (bar.marks.empty() && bar.clefs.empty())
         return voices;
     Json marks = Json::array();
     for (const Mark& mark : bar.marks) {
@@ -91,7 +110,10 @@ Json toJson(const Bar& bar)
             m["text"] = mark.text;
         marks.push_back(std::move(m));
     }
-    return {{"voices", std::move(voices)}, {"marks", std::move(marks)}};
+    Json out{{"voices", std::move(voices)}, {"marks", std::move(marks)}};
+    for (const ClefChange& change : bar.clefs)
+        out["clefs"].push_back({{"clef", nameOf(change.clef)}, {"at", toText(change.at)}});
+    return out;
 }
 
 Json toJson(const BarInfo& info)
@@ -103,15 +125,30 @@ Json toJson(const BarInfo& info)
         out["tempoText"] = info.tempoText;
     if (info.rehearsal)
         out["rehearsalMark"] = true;
+    if (info.shorter > Fraction(0))
+        out["length"] = toText(info.shorter);
+    if (info.pickup)
+        out["pickup"] = true;
+    if (info.repeatStart)
+        out["repeatStart"] = true;
+    if (info.repeatEnd)
+        out["repeatEnd"] = info.repeatEnd;
+    if (info.endings)
+        out["endings"] = endingsText(info.endings);
+    for (const auto& [sign, name] : signNames) {
+        if (info.signs & sign)
+            out["signs"].push_back(name);
+    }
+    if (info.jump != Jump::None)
+        out["jump"] = jumpText(info.jump);
     return out;
 }
 
 Json toJson(const Instrument& i)
 {
-    const auto clef = std::ranges::find(clefNames, i.clef, &std::pair<Clef, const char*>::first);
     return {{"id", i.id},
             {"name", i.name},
-            {"clef", clef->second},
+            {"clef", nameOf(i.clef)},
             {"midiProgram", i.midiProgram},
             {"lowest", i.lowestMidi},
             {"highest", i.highestMidi},
@@ -178,6 +215,8 @@ public:
             } else if (isFirst) {
                 info.tempo = file.at("tempo").get<double>();
             }
+            if (m_version > 2)
+                readSigns(bar, info);
             check((info.tempo == 0 && !isFirst) || (info.tempo >= 10 && info.tempo <= 600), "a tempo is out of range");
             score.barInfo.push_back(info);
         }
@@ -204,6 +243,69 @@ private:
         return id;
     }
 
+    static void readSigns(const Json& json, BarInfo& info)
+    {
+        if (json.contains("length")) {
+            info.shorter = time(json, "length");
+            check(info.shorter > Fraction(0) && info.isValid() && info.shorter.isMultipleOf({1, 64}), "the length of a bar is not valid");
+        }
+        info.pickup = json.value("pickup", false);
+        check(!info.pickup || info.shorter > Fraction(0), "a pickup bar is not valid");
+        info.repeatStart = json.value("repeatStart", false);
+        if (json.contains("repeatEnd"))
+            info.repeatEnd = integer(json, "repeatEnd", 2, 99);
+        const auto endings = endingsFromText(json.value("endings", ""));
+        check(endings.has_value(), "an ending is not valid");
+        info.endings = *endings;
+        if (json.contains("signs")) {
+            for (const Json& s : json.at("signs")) {
+                const std::string name = s.get<std::string>();
+                const auto known = std::ranges::find_if(signNames, [&](const auto& n) { return n.second == name; });
+                check(known != std::end(signNames), "a sign is not known");
+                info.signs |= known->first;
+            }
+        }
+        if (json.contains("jump")) {
+            const std::string text = json.at("jump").get<std::string>();
+            for (int j = int(Jump::DaCapo); j <= int(Jump::DalSegnoAlCoda); ++j) {
+                if (jumpText(Jump(j)) == text)
+                    info.jump = Jump(j);
+            }
+            check(info.jump != Jump::None, "a sign is not known");
+        }
+    }
+
+    static Clef readClef(const Json& json)
+    {
+        const std::string name = json.get<std::string>();
+        const auto known = std::ranges::find_if(clefNames, [&](const auto& c) { return c.second == name; });
+        check(known != std::end(clefNames), "a clef is not known");
+        return known->first;
+    }
+
+    static std::vector<ClefChange> readClefs(const Json& json, Fraction barLength)
+    {
+        std::vector<ClefChange> out;
+        for (const Json& c : json) {
+            out.push_back({time(c, "at"), readClef(c.at("clef"))});
+            check(out.back().at < barLength && (out.size() < 2 || out[out.size() - 2].at < out.back().at), "a clef is in the wrong place");
+        }
+        return out;
+    }
+
+    // By height, as the rest of the app expects.
+    std::vector<Note> readNotes(const Json& json, const std::string& where)
+    {
+        std::vector<Note> out;
+        for (const Json& n : json) {
+            const auto pitch = Pitch::fromName(n.at("pitch").get<std::string>());
+            check(pitch && std::abs(pitch->alter) <= 2 && pitch->midi() >= 0 && pitch->midi() <= 127, where + " has an unknown pitch");
+            out.push_back({useId(n.at("id").get<Id>()), *pitch, n.value("tie", false)});
+        }
+        std::ranges::stable_sort(out, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+        return out;
+    }
+
     Staff readStaff(const Json& json, const std::vector<BarInfo>& infos)
     {
         Staff staff;
@@ -213,10 +315,7 @@ private:
         Instrument& instrument = staff.instrument;
         instrument.id = i.at("id").get<std::string>();
         instrument.name = i.at("name").get<std::string>();
-        const std::string clef = i.at("clef").get<std::string>();
-        const auto known = std::ranges::find_if(clefNames, [&](const auto& c) { return c.second == clef; });
-        check(known != std::end(clefNames), "a clef is not known");
-        instrument.clef = known->first;
+        instrument.clef = readClef(i.at("clef"));
         instrument.midiProgram = integer(i, "midiProgram", 0, 127);
         instrument.lowestMidi = integer(i, "lowest", 0, 127);
         instrument.highestMidi = integer(i, "highest", instrument.lowestMidi, 127);
@@ -242,6 +341,8 @@ private:
                 bar.voices.push_back(readVoice(voice, infos[b].length(), where));
             if (withMarks)
                 bar.marks = readMarks(bars[b].at("marks"), infos[b].length());
+            if (withMarks && bars[b].contains("clefs"))
+                bar.clefs = readClefs(bars[b].at("clefs"), infos[b].length());
             check(!bar.voices.empty() && bar.voices.size() <= 4, where + " is not valid");
             while (bar.voices.size() > 1 && bar.voices.back().events.empty())
                 bar.voices.pop_back();
@@ -293,17 +394,8 @@ private:
             event.duration.value = NoteValue(value - std::begin(valueNames));
             // Nothing finer can be written, and the rest of the app relies on that.
             check(event.duration.length().isMultipleOf({1, 64}), where + " has an unknown note value");
-            if (e.contains("notes")) {
-                for (const Json& n : e.at("notes")) {
-                    const auto pitch = Pitch::fromName(n.at("pitch").get<std::string>());
-                    check(pitch && std::abs(pitch->alter) <= 2 && pitch->midi() >= 0 && pitch->midi() <= 127,
-                          where + " has an unknown pitch");
-                    event.notes.push_back({useId(n.at("id").get<Id>()), *pitch, n.value("tie", false)});
-                }
-                std::ranges::stable_sort(event.notes, {}, [](const Note& n) {
-                    return std::pair(n.pitch().diatonic(), n.pitch().alter);
-                });
-            }
+            if (e.contains("notes"))
+                event.notes = readNotes(e.at("notes"), where);
             if (e.contains("triplet"))
                 event.triplet = e.at("triplet").get<Id>();
             if (event.triplet != triplet) {
@@ -321,6 +413,15 @@ private:
                         const auto known = std::ranges::find_if(articulationNames, [&](const auto& n) { return n.second == name; });
                         check(known != std::end(articulationNames), where + " has an unknown articulation");
                         event.articulations |= known->first;
+                    }
+                }
+                check(std::popcount(event.articulations & ornaments) <= 1, where + " has a note with two ornaments");
+                if (e.contains("graceNotes")) {
+                    for (const Json& g : e.at("graceNotes")) {
+                        const auto graceValue = std::ranges::find(valueNames, g.at("length").get<std::string>());
+                        check(graceValue != std::end(valueNames), where + " has an unknown note value");
+                        event.graces.push_back({readNotes(g.at("notes"), where), NoteValue(graceValue - std::begin(valueNames)), g.at("slash").get<bool>()});
+                        check(!event.graces.back().notes.empty(), where + " has an empty grace note");
                     }
                 }
                 event.slurStart = e.value("slurStart", false);
