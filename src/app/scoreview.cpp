@@ -337,12 +337,12 @@ void ScoreView::mousePressEvent(QMouseEvent* event)
     if (!hit)
         return;
     const Moment at = writePlace(*hit);
-    const Instrument& instrument = m_controller->editor().score().staves[hit->staff]->instrument;
+    const int middle = m_controller->editor().score().middleLineAt(hit->staff, at);
     m_controller->perform("note.place",
                           {{"staff", std::to_string(hit->staff)},
                            {"bar", std::to_string(at.bar)},
                            {"offset", std::to_string(at.offset.num()) + "/" + std::to_string(at.offset.den())},
-                           {"position", std::to_string(middleLine(instrument.clef) + hit->fromMiddle)}});
+                           {"position", std::to_string(middle + hit->fromMiddle)}});
 }
 
 void ScoreView::mouseMoveEvent(QMouseEvent* event)

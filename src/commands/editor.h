@@ -30,6 +30,8 @@ public:
     virtual void saveAs() = 0;
     virtual void exportMusicXml() = 0;
     virtual void print() = 0;
+    virtual void closeScore() = 0;
+    virtual void turnScore(int by) = 0; // to the next open score, or the one before
 };
 
 // What the commands for the window need from the app.

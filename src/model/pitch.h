@@ -17,6 +17,12 @@ struct Pitch {
 
     static std::optional<Pitch> fromName(const std::string& name); // the reverse of name()
     static Pitch fromDiatonic(int diatonic, int alter = 0);
+    // The position of a step that is nearest to another position: at most three steps away.
+    static int nearest(int position, int step)
+    {
+        const int up = stepOf(step - position);
+        return position + (up > 3 ? up - 7 : up);
+    }
     static int stepOf(int diatonic) { return ((diatonic % 7) + 7) % 7; }
 
     friend bool operator==(const Pitch&, const Pitch&) = default;

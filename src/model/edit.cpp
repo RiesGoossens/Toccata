@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace toccata {
 namespace {
@@ -41,9 +42,12 @@ Fraction writable(Fraction length)
 
 void sortNotes(Event& event)
 {
-    std::ranges::sort(event.notes, {}, [](const Note& n) {
-        return std::pair(n.pitch().diatonic(), n.pitch().alter);
-    });
+    const auto sort = [](std::vector<Note>& notes) {
+        std::ranges::sort(notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+    };
+    sort(event.notes);
+    for (Grace& grace : event.graces)
+        sort(grace.notes);
 }
 
 // What the part after a cut keeps: the notes and where they are tied to.
@@ -55,6 +59,7 @@ Event continuation(Event event)
     event.articulations = 0;
     event.slurStart = false;
     event.lyric.clear();
+    event.graces.clear();
     return event;
 }
 
@@ -71,6 +76,8 @@ Event beginning(Event event)
 std::vector<Duration> splitOnBeat(Fraction start, Fraction length, const BarInfo& info)
 {
     std::vector<Duration> out;
+    if (info.pickup)
+        start += info.fullLength() - info.length();
     if (info.beatUnit == 8 && info.beats % 3 == 0) {
         // In 6/8 and the like, each dotted quarter is handled by itself.
         const Fraction beat(3, 8);
@@ -148,6 +155,12 @@ void render(std::vector<Event>& out, const Piece& piece, const BarInfo& info, Id
         for (Note& note : event.notes) {
             if (note.id == 0)
                 note.id = nextId++;
+        }
+        for (Grace& grace : event.graces) {
+            for (Note& note : grace.notes) {
+                if (note.id == 0)
+                    note.id = nextId++;
+            }
         }
         out.push_back(std::move(event));
     }
@@ -441,6 +454,10 @@ Piece copyOf(Piece piece)
     piece.event.id = 0;
     for (Note& note : piece.event.notes)
         note.id = 0;
+    for (Grace& grace : piece.event.graces) {
+        for (Note& note : grace.notes)
+            note.id = 0;
+    }
     for (Piece& part : piece.inner)
         part = copyOf(std::move(part));
     return piece;
@@ -477,7 +494,7 @@ std::vector<Piece> collect(const Score& from, int staff, int voice, Moment start
                 Piece* last = out.empty() ? nullptr : &out.back();
                 const bool same = join && first && last && last->inner.empty() && piece.inner.empty()
                     && !piece.event.isRest() && last->event.notes.size() == piece.event.notes.size()
-                    && !piece.event.slurStart && piece.event.lyric.empty() && !piece.event.articulations
+                    && !piece.event.slurStart && piece.event.lyric.empty() && !piece.event.articulations && piece.event.graces.empty()
                     && std::ranges::equal(last->event.notes, piece.event.notes, [](const Note& a, const Note& b) {
                            return a.tiedToNext && a.content == b.content;
                        });
@@ -546,6 +563,39 @@ void setMarks(Score& score, int staff, Moment start, Moment end, const std::vect
         sorted(copy);
         setBar(score, staff, at.bar, std::move(copy));
     }
+}
+
+// Removes changes to the clef that is there already.
+void dropNeedlessClefs(Score& score, int staff)
+{
+    Clef now = score.staves[staff]->instrument.clef;
+    for (int bar = 0; bar < score.barCount(); ++bar) {
+        if (score.bar(staff, bar).clefs.empty())
+            continue;
+        std::vector<ClefChange> kept;
+        for (const ClefChange& c : score.bar(staff, bar).clefs) {
+            if (c.clef != now)
+                kept.push_back(c);
+            now = c.clef;
+        }
+        if (kept == score.bar(staff, bar).clefs)
+            continue;
+        Bar copy = score.bar(staff, bar);
+        copy.clefs = std::move(kept);
+        setBar(score, staff, bar, std::move(copy));
+    }
+}
+
+// Puts a clef at a moment, in place of one that is there.
+void putClef(Score& score, int staff, Moment at, Clef clef)
+{
+    if (at.bar >= score.barCount())
+        return;
+    Bar copy = score.bar(staff, at.bar);
+    std::erase_if(copy.clefs, [&](const ClefChange& c) { return c.at == at.offset; });
+    copy.clefs.push_back({at.offset, clef});
+    std::ranges::sort(copy.clefs, {}, &ClefChange::at);
+    setBar(score, staff, at.bar, std::move(copy));
 }
 
 // Applies `change` to the event at a moment.
@@ -622,11 +672,7 @@ Score withBarCount(const Score& score, int count)
     if (count <= score.barCount())
         return score;
     Score out = score;
-    BarInfo info = score.barInfo.back();
-    info.tempo = 0;
-    info.tempoText.clear();
-    info.rehearsal = false;
-    out.barInfo.resize(count, info);
+    out.barInfo.resize(count, score.barInfo.back().plain());
     const auto emptyBar = std::make_shared<const Bar>();
     for (StaffPtr& staff : out.staves) {
         auto copy = std::make_shared<Staff>(*staff);
@@ -844,10 +890,10 @@ Score clearRange(const Score& score, const Range& range)
 Score insertBars(const Score& score, int bar, int count)
 {
     Score out = score;
-    BarInfo info = score.barInfo[std::min(bar, score.barCount() - 1)];
-    info.tempo = 0;
-    info.tempoText.clear();
-    info.rehearsal = false;
+    BarInfo info = score.barInfo[std::min(bar, score.barCount() - 1)].plain();
+    // In the middle of an ending they belong to it.
+    if (bar > 0 && bar < score.barCount() && score.barInfo[bar - 1].endings == score.barInfo[bar].endings && !score.barInfo[bar - 1].repeatEnd)
+        info.endings = score.barInfo[bar].endings;
     out.barInfo.insert(out.barInfo.begin() + bar, size_t(count), info);
     if (bar == 0) {
         std::swap(out.barInfo[0].tempo, out.barInfo[size_t(count)].tempo);
@@ -858,6 +904,11 @@ Score insertBars(const Score& score, int bar, int count)
         auto copy = std::make_shared<Staff>(*out.staves[staff]);
         copy->bars.insert(copy->bars.begin() + bar, size_t(count), emptyBar);
         out.staves[staff] = std::move(copy);
+        // The first clef stays at the start of the staff.
+        if (const Clef clef = score.clefAt(staff, {0, 0}); bar == 0 && clef != out.clefAt(staff, {0, 0})) {
+            putClef(out, staff, {0, 0}, clef);
+            dropNeedlessClefs(out, staff);
+        }
         for (int voice = 0; bar > 0 && voice < voiceCount(out, staff, bar - 1, bar - 1); ++voice)
             repair(out, staff, voice, bar - 1, bar - 1);
     }
@@ -867,8 +918,15 @@ Score insertBars(const Score& score, int bar, int count)
 Score removeBars(const Score& score, int first, int end)
 {
     end = std::min(end, score.barCount());
-    if (first <= 0 && end >= score.barCount())
-        return clearRange(removeBars(score, 1, end), {0, {0, 0}, {1, 0}, score.staffCount() - 1});
+    if (first <= 0 && end >= score.barCount()) {
+        Score one = clearRange(removeBars(score, 1, end), {0, {0, 0}, {1, 0}, score.staffCount() - 1});
+        BarInfo& info = one.barInfo[0];
+        const BarInfo old = std::exchange(info, info.plain());
+        info.tempo = old.tempo;
+        info.tempoText = old.tempoText;
+        info.rehearsal = old.rehearsal;
+        return one;
+    }
     if (first >= end)
         return score;
     Score out = score;
@@ -885,6 +943,12 @@ Score removeBars(const Score& score, int first, int end)
         auto copy = std::make_shared<Staff>(*out.staves[staff]);
         copy->bars.erase(copy->bars.begin() + first, copy->bars.begin() + end);
         out.staves[staff] = std::move(copy);
+        // Nor does it change its clef.
+        if (end < score.barCount()) {
+            if (const Clef clef = score.clefAt(staff, {end, 0}); clef != out.clefAt(staff, {first, 0}))
+                putClef(out, staff, {first, 0}, clef);
+            dropNeedlessClefs(out, staff);
+        }
         for (int voice = 0; voice < voiceCount(score, staff, 0, score.barCount()); ++voice)
             repair(out, staff, voice, first - 1, first - 1);
     }
@@ -902,11 +966,18 @@ Score withKey(const Score& score, int first, int end, int fifths)
 Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
 {
     const Fraction newLength(beats, beatUnit);
+    if (first == 0 && score.barInfo[0].pickup && score.barInfo[0].length() < newLength) {
+        // The pickup bar stays as it is, and the barlines after it move.
+        Score out = score;
+        out.barInfo[0].beats = beats;
+        out.barInfo[0].beatUnit = beatUnit;
+        return end > 1 ? withTime(out, 1, end, beats, beatUnit) : out;
+    }
     // Empty bars at the end keep their number, so that a blank score stays the same size.
     int lastUsed = first;
     for (int bar = first; bar < end; ++bar) {
         for (int staff = 0; staff < score.staffCount(); ++staff) {
-            if (!score.bar(staff, bar).marks.empty())
+            if (!score.bar(staff, bar).marks.empty() || !score.bar(staff, bar).clefs.empty())
                 lastUsed = bar + 1;
             for (const Voice& voice : score.bar(staff, bar).voices) {
                 if (!voice.events.empty())
@@ -920,16 +991,13 @@ Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
     const int count = needed + end - lastUsed;
 
     Score out = score;
-    std::vector<BarInfo> infos(size_t(count), score.barInfo[first]);
+    std::vector<BarInfo> infos(size_t(count), score.barInfo[first].plain());
     for (int i = 0; i < count; ++i) {
         // A key change inside the stretch stays at the music where it was.
         const Moment old = advance(score, {first, 0}, newLength * Fraction(i));
         infos[i].fifths = score.barInfo[std::min(old.bar, end - 1)].fifths;
         infos[i].beats = beats;
         infos[i].beatUnit = beatUnit;
-        infos[i].tempo = 0;
-        infos[i].tempoText.clear();
-        infos[i].rehearsal = false;
     }
     for (int bar = first; bar < end; ++bar) {
         // Tempo and rehearsal marks go to the bar that their music is in now.
@@ -941,6 +1009,18 @@ Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
             info.tempoText = old.tempoText;
         }
         info.rehearsal = info.rehearsal || old.rehearsal;
+        info.repeatStart = info.repeatStart || old.repeatStart;
+        info.signs |= old.signs & unsigned(Segno | Coda);
+        // What stands at the end of a bar goes to the bar that this moment is in the end of.
+        const Fraction stop = distance(score, {first, 0}, {bar + 1, 0}) / newLength;
+        const int64_t stopBar = std::min<int64_t>((stop.num() + stop.den() - 1) / stop.den() - 1, count - 1);
+        BarInfo& last = infos[size_t(stopBar)];
+        last.repeatEnd = std::max(last.repeatEnd, old.repeatEnd);
+        last.signs |= old.signs & unsigned(ToCoda | Fine);
+        if (old.jump != Jump::None)
+            last.jump = old.jump;
+        for (int64_t i = std::min<int64_t>(place.num() / place.den(), count - 1); old.endings && i <= stopBar; ++i)
+            infos[size_t(i)].endings = old.endings;
     }
     out.barInfo.erase(out.barInfo.begin() + first, out.barInfo.begin() + end);
     out.barInfo.insert(out.barInfo.begin() + first, infos.begin(), infos.end());
@@ -957,6 +1037,103 @@ Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
             repair(out, staff, voice, first - 1, first + count);
         }
         setMarks(out, staff, {first, 0}, {first + count, 0}, marksIn(score, staff, {first, 0}, musicEnd));
+        for (int bar = first; bar < end; ++bar) {
+            for (const ClefChange& c : score.bar(staff, bar).clefs)
+                putClef(out, staff, advance(out, {first, 0}, distance(score, {first, 0}, {bar, c.at})), c.clef);
+        }
+    }
+    return out;
+}
+
+Score withClef(const Score& score, int staff, Moment at, std::optional<Moment> end, std::optional<Clef> clef)
+{
+    Score out = score;
+    const Clef after = end ? score.clefAt(staff, *end) : Clef::Treble;
+    const int lastBar = std::min(end ? end->bar : at.bar, score.barCount() - 1);
+    for (int bar = at.bar; bar <= lastBar; ++bar) {
+        const auto replaced = [&](const ClefChange& c) {
+            const Moment m{bar, c.at};
+            return end ? m >= at && m < *end : m == at;
+        };
+        Bar copy = out.bar(staff, bar);
+        if (std::erase_if(copy.clefs, replaced))
+            setBar(out, staff, bar, std::move(copy));
+    }
+    if (clef)
+        putClef(out, staff, at, *clef);
+    if (end && *end < Moment{score.barCount(), 0} && out.clefAt(staff, *end) != after)
+        putClef(out, staff, *end, after);
+    dropNeedlessClefs(out, staff);
+    return out;
+}
+
+std::optional<Score> withPickup(const Score& score, Fraction length)
+{
+    const bool exists = score.barInfo[0].pickup;
+    if (length <= Fraction(0) && !exists)
+        return score;
+    Score out = exists ? score : insertBars(score, 0, 1);
+    BarInfo& info = out.barInfo[0];
+    const Fraction old = exists ? info.length() : Fraction(0);
+    bool isEmpty = true;
+    for (int staff = 0; staff < out.staffCount(); ++staff) {
+        const Bar& bar = out.bar(staff, 0);
+        isEmpty = isEmpty && bar.marks.empty() && std::ranges::all_of(bar.voices, [](const Voice& v) {
+            return std::ranges::all_of(v.events, &Event::isRest);
+        });
+    }
+    if (length <= Fraction(0)) {
+        if (isEmpty && out.barCount() > 1) {
+            const std::string text = info.tempoText;
+            const bool rehearsal = info.rehearsal;
+            out = removeBars(out, 0, 1);
+            if (out.barInfo[0].tempoText.empty())
+                out.barInfo[0].tempoText = text;
+            out.barInfo[0].rehearsal = out.barInfo[0].rehearsal || rehearsal;
+            return out;
+        }
+        length = info.fullLength(); // it becomes a whole bar that starts with rests
+    }
+    if (length > info.fullLength())
+        return std::nullopt;
+    const bool full = length == info.fullLength();
+    info.pickup = !full;
+    info.shorter = full ? Fraction(0) : length;
+    if (!exists)
+        return out;
+    const Fraction shift = length - old; // how far the music moves to the right
+    for (int staff = 0; staff < out.staffCount(); ++staff) {
+        Bar bar = score.bar(staff, 0);
+        for (Mark& mark : bar.marks) {
+            mark.at += shift;
+            if (mark.at < Fraction(0))
+                return std::nullopt;
+        }
+        for (ClefChange& c : bar.clefs)
+            c.at = c.at == Fraction(0) ? c.at : std::max(Fraction(0), c.at + shift);
+        // Of those that end up at the start, the last one counts.
+        while (bar.clefs.size() > 1 && bar.clefs[1].at == Fraction(0))
+            bar.clefs.erase(bar.clefs.begin());
+        for (size_t v = 0; v < bar.voices.size(); ++v) {
+            if (bar.voices[v].events.empty())
+                continue;
+            std::vector<Piece> pieces;
+            if (shift > Fraction(0))
+                pieces.push_back({0, shift});
+            for (Piece piece : piecesOf(bar.voices[v], old)) {
+                piece.start += shift;
+                if (piece.start < Fraction(0)) {
+                    if (!piece.event.isRest() || !piece.inner.empty())
+                        return std::nullopt; // there is no room for this note any more
+                    if (piece.end() <= Fraction(0))
+                        continue;
+                    piece = {0, piece.end()};
+                }
+                pieces.push_back(std::move(piece));
+            }
+            bar.voices[v] = voiceFrom(pieces, info, out.nextId);
+        }
+        setBar(out, staff, 0, std::move(bar));
     }
     return out;
 }
@@ -1013,6 +1190,10 @@ Score mapPitches(const Score& score, const Range& range,
                         continue;
                     for (Note& note : event.notes)
                         note.content = change(note.pitch(), score.barInfo[bar]);
+                    for (Grace& grace : event.graces) {
+                        for (Note& note : grace.notes)
+                            note.content = change(note.pitch(), score.barInfo[bar]);
+                    }
                     sortNotes(event);
                     changed = true;
                 }
@@ -1113,13 +1294,16 @@ int alterInForce(const Score& score, int staff, Moment at, int writtenDiatonic)
         for (const Event& event : voice.events) {
             if (t >= at.offset)
                 break;
-            for (const Note& note : event.notes) {
+            const auto look = [&](const Note& note) {
                 const Pitch written = score.written(staff, at.bar, note.pitch());
                 if (written.diatonic() == writtenDiatonic && t >= latest) {
                     alter = written.alter;
                     latest = t;
                 }
-            }
+            };
+            for (const Grace& grace : event.graces)
+                std::ranges::for_each(grace.notes, look);
+            std::ranges::for_each(event.notes, look);
             t += event.length();
         }
     }

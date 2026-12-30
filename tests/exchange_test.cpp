@@ -16,10 +16,12 @@ std::string musicOf(const Score& score)
     std::stringstream out;
     out << score.title << "|" << score.composer << "\n";
     for (const BarInfo& i : score.barInfo)
-        out << i.beats << "/" << i.beatUnit << " " << i.fifths << " " << i.tempo << i.tempoText << i.rehearsal << "; ";
-    for (const StaffPtr& staff : score.staves) {
+        out << i.beats << "/" << i.beatUnit << " " << i.fifths << " " << i.tempo << i.tempoText << i.rehearsal << " " << i.length().toDouble() << i.pickup << i.repeatStart
+            << i.repeatEnd << " " << i.endings << " " << i.signs << " " << int(i.jump) << "; ";
+    for (int s = 0; s < score.staffCount(); ++s) {
+        const StaffPtr& staff = score.staves[size_t(s)];
         const Instrument& i = staff->instrument;
-        out << "\n" << i.id << " " << i.name << " " << int(i.clef) << " " << i.midiProgram << " " << i.writtenSemitones << i.twoStaves << i.lowestMidi;
+        out << "\n" << i.id << " " << i.name << " " << int(score.clefAt(s, {0, 0})) << " " << i.midiProgram << " " << i.writtenSemitones << i.twoStaves << i.lowestMidi;
         for (size_t b = 0; b < staff->bars.size(); ++b) {
             out << "\n " << b + 1 << ":";
             const Bar& bar = *staff->bars[b];
@@ -34,10 +36,20 @@ std::string musicOf(const Score& score)
                     if (e.triplet)
                         out << (e.triplet == triplet ? "t" : "T");
                     triplet = e.triplet;
+                    for (const Grace& g : e.graces) {
+                        out << "<" << int(g.value) << g.slash;
+                        for (const Note& n : g.notes)
+                            out << n.pitch().name();
+                        out << ">";
+                    }
                     for (const Note& n : e.notes)
                         out << n.pitch().name() << (n.tiedToNext ? "~" : "");
                     out << (e.slurStart ? "(" : "") << (e.slurEnd ? ")" : "") << (e.articulations ? std::to_string(e.articulations) : "") << e.lyric;
                 }
+            }
+            for (const ClefChange& c : bar.clefs) {
+                if (b > 0 || c.at > Fraction(0))
+                    out << " clef" << int(c.clef) << "@" << c.at.toDouble();
             }
             std::vector<std::string> marks;
             for (Mark m : bar.marks) {
@@ -189,12 +201,12 @@ TEST_CASE("The file says what players read")
 
 TEST_CASE("Files of other programs")
 {
-    SECTION("a pickup bar gets rests in front")
+    SECTION("a pickup bar stays short")
     {
         const Imported in = readMusicXml(file("<measure implicit='yes'>" + start + note("G", 4) + "</measure><measure>" + note("C", 16, "", 5) + "</measure>"));
-        CHECK(in.score.bar(0, 0).voices[0].events.front().isRest());
-        CHECK(in.score.bar(0, 0).voices[0].events.back().notes[0].pitch().name() == "G4");
-        CHECK(contains(problemsOf(in), "pickup"));
+        CHECK(describeStaff(in.score, 0) == "G4/4 | C5/1");
+        CHECK(in.score.barInfo[0].pickup);
+        CHECK(problemsOf(in) == "");
         CHECK(problemsIn(in.score) == "");
     }
     SECTION("a quintuplet becomes notes that come close")
@@ -226,10 +238,41 @@ TEST_CASE("Files of other programs")
     SECTION("what cannot be shown is named")
     {
         const Imported in = readMusicXml(file("<measure>" + start + "<note><grace/><pitch><step>C</step><octave>5</octave></pitch></note>"
-            + note("C", 16, "<notations><ornaments><trill-mark/></ornaments></notations><lyric number='1'><text>one two</text></lyric><lyric number='2'><text>x</text></lyric>")
-            + "<barline><repeat direction='backward'/></barline></measure>"));
-        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: grace notes, ornaments, repeat signs and the second and later verses.\n");
+            + note("C", 16, "<notations><ornaments><tremolo>3</tremolo></ornaments></notations><lyric number='1'><text>one two</text></lyric><lyric number='2'><text>x</text></lyric>")
+            + "<note><grace/><pitch><step>D</step><octave>5</octave></pitch></note></measure>"));
+        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: grace notes after the last note of a bar, the second and later verses and tremolos.\n");
+        CHECK(in.score.bar(0, 0).voices[0].events[0].graces.size() == 1);
         CHECK(in.score.bar(0, 0).voices[0].events[0].lyric == "one\u00A0two");
+    }
+    SECTION("repeats, endings and signs as other programs write them")
+    {
+        const auto direction = [](const std::string& type, const std::string& sound = "") { return "<direction><direction-type>" + type + "</direction-type>" + sound + "</direction>"; };
+        const std::string c = note("C", 16);
+        const Imported in = readMusicXml(file("<measure>" + start + "<barline location='left'><repeat direction='forward'/></barline>" + direction("<segno/>") + c + "</measure><measure>"
+            + "<barline location='left'><ending number='1' type='start'/></barline>" + c + "</measure><measure>" + c
+            + "<barline location='right'><ending number='1' type='stop'/><repeat direction='backward'/></barline></measure><measure>"
+            + "<barline location='left'><ending number='2' type='start'/></barline>" + c + direction("<words>To Coda</words>") + "<barline location='right'><ending number='2' type='discontinue'/></barline></measure><measure>"
+            + c + direction("<words>D.S. al Coda</words>", "<sound dalsegno='segno'/>") + "</measure><measure>" + direction("<coda/>") + c + "</measure><measure>"
+            + c + direction("<words>dolce</words>") + "</measure>"));
+        const std::vector<BarInfo>& info = in.score.barInfo;
+        CHECK(info[0].repeatStart);
+        CHECK(info[0].signs == unsigned(Segno));
+        CHECK((info[1].endings == 1u && info[2].endings == 1u && info[3].endings == 2u && info[4].endings == 0u));
+        CHECK(info[2].repeatEnd == 2);
+        CHECK(info[3].signs == unsigned(ToCoda));
+        CHECK(info[4].jump == Jump::DalSegnoAlCoda);
+        CHECK(info[5].signs == unsigned(Coda));
+        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: texts above and below the staff.\n");
+    }
+    SECTION("clefs change in the middle and at the end of a bar")
+    {
+        const auto clef = [](const std::string& sign, int line) { return "<attributes><clef><sign>" + sign + "</sign><line>" + std::to_string(line) + "</line></clef></attributes>"; };
+        const Imported in = readMusicXml(file("<measure>" + start + clef("F", 4) + note("C", 8) + clef("C", 4) + note("C", 8) + clef("G", 2) + "</measure><measure>"
+            + clef("G", 2) + note("C", 16) + "</measure>", "Cello"));
+        CHECK(in.score.staves[0]->instrument.clef == Clef::Bass);
+        CHECK(in.score.bar(0, 0).clefs == std::vector{ClefChange{{1, 2}, Clef::Tenor}});
+        CHECK(in.score.bar(0, 1).clefs == std::vector{ClefChange{0, Clef::Treble}});
+        CHECK(problemsOf(in) == "");
     }
     SECTION("a piccolo keeps its sound, whichever way its octave is written")
     {

@@ -39,7 +39,8 @@ enum class CommandKind {
 };
 
 // Text the user must supply before the command can run.
-enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time, Lyrics, Chords, Tempo, Instrument, Title, Composer };
+enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time, Lyrics, Chords, Tempo, Instrument, Title, Composer,
+                        Graces, Ending, Times, Pickup };
 
 struct Command {
     std::string id;

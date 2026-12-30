@@ -83,7 +83,7 @@ inline std::string problemsIn(const Score& score)
                     lastTriplet = event.triplet;
                     if (event.triplet)
                         triplets[event.triplet] += event.length();
-                    if (event.isRest() && (event.articulations || event.slurStart || event.slurEnd || !event.lyric.empty()))
+                    if (event.isRest() && (event.articulations || event.slurStart || event.slurEnd || !event.lyric.empty() || !event.graces.empty()))
                         out += where + " has a marked rest; ";
                 }
                 for (const auto& [id, length] : triplets) {
@@ -97,6 +97,11 @@ inline std::string problemsIn(const Score& score)
                     ++ids[event.id];
                     for (const Note& note : event.notes)
                         ++ids[note.id];
+                    for (const Grace& grace : event.graces) {
+                        out += grace.notes.empty() ? where + " has an empty grace note; " : "";
+                        for (const Note& note : grace.notes)
+                            ++ids[note.id];
+                    }
                 }
                 if (!voice.events.empty() && total != score.barInfo[bar].length())
                     out += staff->instrument.name + " bar " + std::to_string(bar + 1) + " has the wrong length; ";
@@ -120,12 +125,22 @@ inline std::string problemsIn(const Score& score)
         }
         for (size_t bar = 0; bar < staff->bars.size(); ++bar) {
             Fraction last;
+            std::optional<Fraction> lastClef;
+            for (const ClefChange& change : staff->bars[bar]->clefs) {
+                if ((lastClef && change.at <= *lastClef) || change.at >= score.barInfo[bar].length())
+                    out += staff->instrument.name + " has a clef in the wrong place; ";
+                lastClef = change.at;
+            }
             for (const Mark& mark : staff->bars[bar]->marks) {
                 if (mark.at < last || mark.at >= score.barInfo[bar].length() || (mark.isHairpin() != (mark.length > Fraction(0))))
                     out += staff->instrument.name + " has a mark in the wrong place; ";
                 last = mark.at;
             }
         }
+    }
+    for (const BarInfo& info : score.barInfo) {
+        if (!info.isValid() || info.length() <= Fraction(0) || (info.pickup && info.shorter == Fraction(0)))
+            out += "a bar without a proper length; ";
     }
     if (score.barInfo.empty() || score.barInfo[0].tempo <= 0)
         out += "no tempo; ";

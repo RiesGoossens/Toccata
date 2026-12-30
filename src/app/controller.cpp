@@ -145,6 +145,10 @@ QString Controller::question() const
     case PromptKind::Instrument: return tr("Add an instrument");
     case PromptKind::Title: return tr("Title");
     case PromptKind::Composer: return tr("Composer");
+    case PromptKind::Graces: return tr("Grace notes before this note (D E, F#, D5; + joins notes, empty removes them)");
+    case PromptKind::Ending: return tr("Ending of these bars (1, or 1, 2 for both; empty removes it)");
+    case PromptKind::Times: return tr("How often is the repeat played?");
+    case PromptKind::Pickup: return tr("Beats in the pickup bar (1, or a length such as 3/8; empty removes it)");
     case PromptKind::Time: return tr("Time signature (3/4, 6/8)");
     case PromptKind::None: break;
     }

@@ -1,6 +1,7 @@
 #include "layout/layout.h"
 
 #include "model/notation.h"
+#include "model/repeats.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,14 @@ constexpr char32_t tupletThree = 0xE883;
 // Above a note; the symbol for below follows it.
 constexpr std::pair<Articulation, char32_t> articulationSymbols[] = {
     {Staccato, 0xE4A2}, {Tenuto, 0xE4A4}, {Accent, 0xE4A0}, {Marcato, 0xE4AC}, {Fermata, 0xE4C0}};
+struct OrnamentSymbol {
+    Articulation ornament;
+    char32_t symbol;
+    double width, above, below; // the baseline
+};
+constexpr OrnamentSymbol ornamentSymbols[] = {{Trill, 0xE566, 2.08, 1.56, 0}, {Turn, 0xE567, 1.84, 0.87, 0},
+    {InvertedTurn, 0xE568, 1.84, 0.87, 0}, {ShortTrill, 0xE56C, 2.9, 0.98, 0}, {Mordent, 0xE56D, 2.92, 1.28, 0.29}};
+constexpr char32_t segnoSign = 0xE047, codaSign = 0xE048;
 
 char32_t dynamicSymbol(const std::string& text)
 {
@@ -44,6 +53,10 @@ constexpr double systemDistance = 8;
 constexpr double clearance = 2;
 constexpr double pageMargin = 4;
 constexpr double topMargin = 6;
+constexpr double graceScale = 0.6;
+constexpr double smallClefScale = 0.72;
+constexpr double smallClefRoom = 2.5; // in front of a note or a barline
+constexpr double repeatRoom = 1.6;    // for a repeat sign that is not the barline itself
 constexpr double lyricSize = 2;
 constexpr double chordSize = 2.2;
 
@@ -101,6 +114,7 @@ std::pair<char32_t, int> clefSymbol(Clef clef)
     case Clef::Treble: return {gClef, 3};
     case Clef::Treble8Below: return {gClef8Below, 3};
     case Clef::Alto: return {cClef, 2};
+    case Clef::Tenor: return {cClef, 1};
     case Clef::Bass: return {fClef, 1};
     }
     return {gClef, 3};
@@ -129,11 +143,19 @@ double naturalSpace(Fraction length)
     return std::max(1.8, 3.6 + 1.3 * std::log2(length.toDouble() * 4));
 }
 
+// A grace note or chord, which stands to the left of its note.
+struct GraceItem {
+    std::vector<Pitch> pitches = {}; // as written, from low to high
+    std::vector<std::optional<int>> accidentals = {};
+    double place = 0; // how far its heads are left of the column
+};
+
 // An event with what the engraver needs to know about it.
 struct Item {
     const Event* event = nullptr;
     Fraction start;
     int voice = 0;
+    int middle = 0; // the staff position of the middle line, which depends on the clef
     std::vector<Pitch> pitches = {}; // as written
     std::vector<std::optional<int>> accidentals = {}; // one per note; empty if none is printed
     std::vector<double> accidentalPlaces = {};        // how far they are left of the column
@@ -144,6 +166,7 @@ struct Item {
     double x = 0;
     int beamGroup = -1;
     double tip = 0;       // end of the stem, or of the notes without one
+    std::vector<GraceItem> graces = {};
 };
 
 struct VoicePlan {
@@ -154,6 +177,12 @@ struct VoicePlan {
 // One bar of one staff, ready to place.
 struct BarPlan {
     std::vector<VoicePlan> voices; // only those with events
+    struct SmallClef {
+        Fraction at;
+        Clef clef;
+        double place; // how far it is left of the column
+    };
+    std::vector<SmallClef> clefs = {}; // those after the start of the bar
     bool slurred = false;          // needs room for a slur
 
     bool shared() const { return voices.size() > 1 || (voices.size() == 1 && voices[0].voice > 0); }
@@ -194,6 +223,7 @@ public:
         m_out.musicStart.resize(score.barCount());
         for (const BarInfo& info : score.barInfo)
             m_out.barLength.push_back(info.length().toDouble());
+        m_barClefs.resize(size_t(score.staffCount()));
         m_braces = format && std::ranges::any_of(score.staves, [](const StaffPtr& s) { return s->instrument.twoStaves; });
         for (int staff = 0; staff < score.staffCount(); ++staff) {
             for (int bar = 0; bar < score.barCount(); ++bar) {
@@ -230,12 +260,9 @@ public:
     }
 
 private:
-    double yOf(int staff, const Pitch& written) const
-    {
-        return (middleLine(m_score.staves[staff]->instrument.clef) - written.diatonic()) * 0.5 + 2;
-    }
-    double highestY(int staff, const Item& item) const { return yOf(staff, item.pitches.back()); }
-    double lowestY(int staff, const Item& item) const { return yOf(staff, item.pitches.front()); }
+    static double yOf(const Item& item, const Pitch& written) { return (item.middle - written.diatonic()) * 0.5 + 2; }
+    static double highestY(int, const Item& item) { return yOf(item, item.pitches.back()); }
+    static double lowestY(int, const Item& item) { return yOf(item, item.pitches.front()); }
 
     void planBar(int bar)
     {
@@ -245,6 +272,16 @@ private:
         for (int staff = 0; staff < m_score.staffCount(); ++staff) {
             const Bar& music = m_score.bar(staff, bar);
             BarPlan plan;
+            const auto middleAt = [&](Fraction t) {
+                Clef clef = m_score.staves[staff]->instrument.clef;
+                if (bar > 0)
+                    clef = m_lastClefs[size_t(staff)];
+                for (const ClefChange& change : music.clefs) {
+                    if (change.at <= t)
+                        clef = change.clef;
+                }
+                return m_score.middleLineWith(staff, clef);
+            };
             for (int voice = 0; voice < int(music.voices.size()); ++voice) {
                 VoicePlan v{voice, {}};
                 Fraction t;
@@ -253,9 +290,10 @@ private:
                     item.event = &event;
                     item.start = t;
                     item.voice = voice;
-                    for (const Note& note : event.notes)
-                        item.pitches.push_back(m_score.written(staff, bar, note.pitch()));
-                    std::ranges::sort(item.pitches, {}, [](const Pitch& p) { return std::pair(p.diatonic(), p.alter); });
+                    item.middle = music.clefs.empty() && t > Fraction(0) ? v.items.back().middle : middleAt(t);
+                    item.pitches = writtenPitches(staff, bar, event.notes);
+                    for (const Grace& grace : event.graces)
+                        item.graces.push_back({writtenPitches(staff, bar, grace.notes)});
                     v.items.push_back(std::move(item));
                     t += event.length();
                 }
@@ -268,6 +306,11 @@ private:
                 groupBeams(staff, bar, v.items, plan.shared());
             }
             planColumns(staff, bar, plan, columns);
+            if (bar == 0)
+                m_lastClefs.push_back(m_score.staves[staff]->instrument.clef);
+            m_barClefs[size_t(staff)].push_back(!music.clefs.empty() && music.clefs[0].at == Fraction(0) ? music.clefs[0].clef : m_lastClefs[size_t(staff)]);
+            if (!music.clefs.empty())
+                m_lastClefs[size_t(staff)] = music.clefs.back().clef;
             for (const Mark& mark : music.marks) {
                 if (mark.kind == Mark::Chord)
                     columns[mark.at].start = mark.at;
@@ -283,6 +326,15 @@ private:
         makeRoomForText(bar, plans, list);
         m_columns.push_back(std::move(list));
         m_plans.push_back(std::move(plans));
+    }
+
+    std::vector<Pitch> writtenPitches(int staff, int bar, const std::vector<Note>& notes) const
+    {
+        std::vector<Pitch> out;
+        for (const Note& note : notes)
+            out.push_back(m_score.written(staff, bar, note.pitch()));
+        std::ranges::sort(out, {}, [](const Pitch& p) { return std::pair(p.diatonic(), p.alter); });
+        return out;
     }
 
     // What the voices of one staff do to each other: accidentals in force, heads and rests in the way.
@@ -319,6 +371,17 @@ private:
                 if (!item.stemUp && std::ranges::any_of(item.displaced, std::identity{}))
                     left = std::max(left, headWidth(item.event->duration.value) - stemWidth - item.shift);
             }
+            for (Item* item : items) {
+                for (GraceItem& grace : item->graces) {
+                    for (const Pitch& p : grace.pitches) {
+                        const auto known = inForce.find(p.diatonic());
+                        const bool print = p.alter != (known != inForce.end() ? known->second : keyAlter(fifths, p.step));
+                        grace.accidentals.push_back(print ? std::optional(p.alter) : std::nullopt);
+                        if (print)
+                            inForce[p.diatonic()] = p.alter;
+                    }
+                }
+            }
             struct Sign {
                 double y;
                 int alter;
@@ -335,13 +398,13 @@ private:
                     const Item* before = previous[item->voice];
                     const bool tied = before ? tiedInto(*before, p) : continuesTie(staff, bar, item->voice, p);
                     const bool twice = std::ranges::any_of(signs, [&](const Sign& s) {
-                        return s.y == yOf(staff, p) && s.alter == p.alter;
+                        return s.y == yOf(*item, p) && s.alter == p.alter;
                     });
                     const bool print = p.alter != expected && !tied && !twice;
                     item->accidentals.push_back(print ? std::optional(p.alter) : std::nullopt);
                     item->accidentalPlaces.push_back(0);
                     if (print)
-                        signs.push_back({yOf(staff, p), p.alter, item, n});
+                        signs.push_back({yOf(*item, p), p.alter, item, n});
                     if (print || known != inForce.end())
                         now[p.diatonic()] = p.alter;
                 }
@@ -372,10 +435,34 @@ private:
                 laneEnd.push_back(width += w + 0.2);
             for (size_t i = 0; i < signs.size(); ++i)
                 signs[i].item->accidentalPlaces[signs[i].note] = laneEnd[laneOf[i]];
+            for (Item* item : items) {
+                for (size_t i = item->graces.size(); i-- > 0;) {
+                    GraceItem& grace = item->graces[i];
+                    grace.place = width += 0.4 + headWidth(NoteValue::Quarter) * graceScale;
+                    double signs = 0;
+                    for (const std::optional<int>& alter : grace.accidentals)
+                        signs = std::max(signs, alter ? accidentalWidth(*alter) * graceScale + 0.15 : 0);
+                    width += signs;
+                }
+                width += item->graces.empty() ? 0 : 0.3;
+            }
+            for (const ClefChange& change : m_score.bar(staff, bar).clefs) {
+                if (change.at == start && start > Fraction(0))
+                    plan.clefs.push_back({start, change.clef, width += smallClefRoom});
+            }
             Column& column = columns[start];
             column.start = start;
             column.before = std::max(column.before, width);
             column.after = std::max(column.after, shift);
+        }
+        // A clef can also change while a long note or a rest goes on.
+        for (const ClefChange& change : m_score.bar(staff, bar).clefs) {
+            if (change.at == Fraction(0) || together.contains(change.at))
+                continue;
+            plan.clefs.push_back({change.at, change.clef, smallClefRoom});
+            Column& column = columns[change.at];
+            column.start = change.at;
+            column.before = std::max(column.before, smallClefRoom);
         }
     }
 
@@ -569,8 +656,28 @@ private:
             width = std::max(width, keyRoom(staff, bar, startsSystem));
         if (bar == 0 || timeChanges(bar))
             width += timeWidth(m_score.barInfo[bar]);
-        return width > 0 && !startsSystem ? width + 0.8 : width;
+        if (width > 0 && !startsSystem)
+            width += 0.8;
+        return m_score.barInfo[bar].repeatStart ? width + repeatRoom : width;
     }
+
+    // Whether any staff gets another clef at the start of a bar. It stands before the barline.
+    bool clefChanges(int bar) const
+    {
+        for (int staff = 0; bar > 0 && bar < m_score.barCount() && staff < m_score.staffCount(); ++staff) {
+            const std::vector<ClefChange>& clefs = m_score.bar(staff, bar).clefs;
+            if (!clefs.empty() && clefs[0].at == Fraction(0))
+                return true;
+        }
+        return false;
+    }
+
+    // Room at the end of a bar for what stands before the barline.
+    double endRoom(int bar) const
+    {
+        return (clefChanges(bar + 1) ? smallClefRoom : 0) + (m_score.barInfo[bar].repeatEnd ? repeatRoom : 0);
+    }
+    double musicEnd(int bar) const { return m_out.barEnd[bar] - endRoom(bar); }
 
     void placeSignatures(int bar, bool startsSystem, double x, const std::vector<double>& tops)
     {
@@ -584,10 +691,13 @@ private:
         for (int staff = 0; staff < m_score.staffCount(); ++staff) {
             double at = x;
             const auto accidentals = [&](int fifths, int alter) {
-                const Clef clef = m_score.staves[staff]->instrument.clef;
-                const int lower = clef == Clef::Alto ? 1 : clef == Clef::Bass ? 2 : 0;
+                // The tenor clef has its own pattern of sharps, so that they stay on the staff.
+                static constexpr int tenorSharps[] = {-2, 2, -1, 3, 0, 4, 1};
+                const Clef clef = m_barClefs[size_t(staff)][size_t(bar)];
+                const bool tenor = clef == Clef::Tenor;
+                const int lower = clef == Clef::Alto ? 1 : clef == Clef::Bass ? 2 : tenor && fifths < 0 ? -1 : 0;
                 for (int i = 0; i < std::abs(fifths); ++i) {
-                    const int height = (fifths > 0 ? sharps : flats)[i] - lower;
+                    const int height = (fifths < 0 ? flats : tenor ? tenorSharps : sharps)[i] - lower;
                     glyph(accidentalSymbol(alter), {at, tops[staff] + 2 - height * 0.5});
                     at += accidentalWidth(alter);
                 }
@@ -615,16 +725,18 @@ private:
         number(info.beatUnit, 3);
     }
 
-    // Several empty bars become one with a number. What changes the key, time or tempo starts a new one.
+    // Several empty bars become one with a number. What changes the key, time or tempo and the like starts a new one.
     void joinRests()
     {
         const auto isEmpty = [&](int bar) {
+            if (m_score.barInfo[bar].shorter > Fraction(0))
+                return false;
             for (int staff = 0; staff < m_score.staffCount(); ++staff) {
                 const Bar& music = m_score.bar(staff, bar);
                 const bool rests = std::ranges::all_of(music.voices, [](const Voice& v) {
                     return std::ranges::all_of(v.events, [](const Event& e) { return e.isRest(); });
                 });
-                if (!rests || !music.marks.empty() || m_plans[bar][staff].slurred)
+                if (!rests || !music.marks.empty() || (!music.clefs.empty() && music.clefs.back().at > Fraction(0)) || m_plans[bar][staff].slurred)
                     return false;
             }
             return std::ranges::none_of(m_hairpins, [&](const Hairpin& h) {
@@ -632,7 +744,11 @@ private:
             });
         };
         const auto startsAnew = [&](int bar) {
-            return keyChanges(bar) || timeChanges(bar) || m_score.barInfo[bar].tempo > 0 || m_score.barInfo[bar].rehearsal;
+            const BarInfo& info = m_score.barInfo[bar];
+            const BarInfo& before = m_score.barInfo[bar - 1];
+            return keyChanges(bar) || timeChanges(bar) || clefChanges(bar) || info.tempo > 0 || info.rehearsal || info.repeatStart
+                || info.endings != before.endings || info.signs & unsigned(Segno | Coda) || before.repeatEnd
+                || before.signs & unsigned(ToCoda | Fine) || before.jump != Jump::None;
         };
         for (int first = 0; first < m_score.barCount();) {
             int end = first;
@@ -649,11 +765,11 @@ private:
     double naturalWidth(int bar) const
     {
         if (m_joined[size_t(bar)] != 1)
-            return m_joined[size_t(bar)] ? 14 : 0;
-        double width = 1.2;
+            return m_joined[size_t(bar)] ? 14 + endRoom(bar + m_joined[size_t(bar)] - 1) : 0;
+        double width = 1.2 + endRoom(bar);
         for (const Column& c : m_columns[bar])
             width += c.before + c.space + c.after;
-        return std::max(width, 7.0);
+        return std::max(width, m_score.barInfo[bar].shorter > Fraction(0) ? 4.5 : 7.0);
     }
 
     // A part has its name at the top of the page instead.
@@ -823,6 +939,15 @@ private:
                         const double size = articulation == Fermata ? 2 : 1.2;
                         (articulationAbove(articulation, item, plan.shared()) ? moreAbove : moreBelow) += size;
                     }
+                    for (const OrnamentSymbol& o : ornamentSymbols) {
+                        if (item.event->articulations & o.ornament)
+                            (articulationAbove(o.ornament, item, plan.shared()) ? moreAbove : moreBelow) += o.above + o.below + 0.6;
+                    }
+                    for (const GraceItem& grace : item.graces) {
+                        const bool up = graceStemsUp(item, plan.shared());
+                        above = std::max(above, -(yOf(item, grace.pitches.back()) - (up ? graceStem + 0.4 : 0.8)));
+                        below = std::max(below, yOf(item, grace.pitches.front()) + (up ? 1.4 : graceStem + 0.4) - staffHeight);
+                    }
                     if (item.event->isRest()) {
                         above = std::max(above, item.event->triplet && item.stemUp ? 2.0 : 0);
                         below = std::max(below, item.event->triplet && !item.stemUp ? 2.0 : 0);
@@ -872,14 +997,49 @@ private:
         std::vector<Reach> reaches;
         std::vector<double> offsets; // of each staff's top line from the first one
         bool tempoLine;
+        double endings = 0; // baselines, counted from the first top line
+        double signs = 0;
     };
+
+    // Words and signs at the end of a bar, from left to right.
+    std::vector<std::string> wordsAfter(int bar) const
+    {
+        const BarInfo& info = m_score.barInfo[bar];
+        std::vector<std::string> out;
+        if (info.repeatEnd > 2)
+            out.push_back(std::to_string(info.repeatEnd) + "\u00D7");
+        for (Sign sign : {ToCoda, Fine}) {
+            if (info.signs & sign)
+                out.push_back(signText(sign));
+        }
+        if (info.jump != Jump::None)
+            out.push_back(jumpText(info.jump));
+        return out;
+    }
 
     Extent measure(int first, int last) const
     {
         Extent out;
         out.tempoLine = hasTempoLine(first, last);
         for (int staff = 0; staff < m_score.staffCount(); ++staff) {
-            const Reach reach = reachOf(staff, first, last);
+            Reach reach = reachOf(staff, first, last);
+            if (staff == 0) {
+                // Endings, and above them signs such as D.C. al Fine, stand between the music and the tempo.
+                bool endings = false;
+                bool signs = false;
+                for (int bar = first; bar < last; ++bar) {
+                    endings = endings || m_score.barInfo[bar].endings;
+                    signs = signs || m_score.barInfo[bar].signs & unsigned(Segno | Coda) || !wordsAfter(bar).empty();
+                }
+                if (endings) {
+                    out.endings = -std::max(reach.above, 1.0) - 0.6;
+                    reach.above = -out.endings + 2.4;
+                }
+                if (signs) {
+                    out.signs = -std::max(reach.above, 1.0) - 0.8;
+                    reach.above = -out.signs + 2.4;
+                }
+            }
             out.offsets.push_back(staff == 0 ? 0
                                              : out.offsets.back() + staffHeight
                     + std::max(staffDistance, out.reaches.back().below + reach.above + clearance));
@@ -916,10 +1076,12 @@ private:
                 placeSignatures(bar, false, x, tops);
                 x += signatureWidth(bar, false);
             }
+            if (m_score.barInfo[bar].repeatStart)
+                placeRepeat(x - repeatRoom, true, tops);
             m_out.musicStart[bar] = x;
             const double barWidth = naturalWidth(bar) * stretch;
             double at = x + 1.2;
-            double fixed = 1.2;
+            double fixed = 1.2 + (joined > 1 ? 0 : endRoom(bar));
             double flexible = 0;
             for (const Column& c : m_columns[bar]) {
                 fixed += c.before + c.after;
@@ -939,8 +1101,11 @@ private:
                 else
                     placeBar(staff, bar, system, staffTop(staff));
             }
+            placeClefsBefore(bar + joined, x, tops);
             const bool final = bar + joined == m_score.barCount();
-            if (final) {
+            if (m_score.barInfo[bar + joined - 1].repeatEnd) {
+                placeRepeat(x, false, tops);
+            } else if (final) {
                 line({x - 0.25, top}, {x - 0.25, bottom}, 0.5);
                 line({x - 0.95, top}, {x - 0.95, bottom}, 0.16);
             } else {
@@ -951,8 +1116,10 @@ private:
         if (staves > 1)
             line({left, top}, {left, bottom}, 0.16);
         if (first > 0)
-            m_out.labels.push_back({std::to_string(first + 1), {left, top - 2.2}, Label::Left, 1.8});
+            m_out.labels.push_back({std::to_string(m_score.barNumber(first)), {left, top - 2.2}, Label::Left, 1.8});
         placeSignatures(first, true, left + 4, tops);
+        placeEndings(first, last, top + extent.endings);
+        placeSigns(first, last, top + extent.signs);
         if (tempoLine) {
             const double y = std::min(top - 2.6, m_out.systems.back().highest - 1);
             for (int bar = first; bar < last; ++bar)
@@ -964,7 +1131,7 @@ private:
             for (int i = 0; i < 5; ++i)
                 line({left, y + i}, {x, y + i}, 0.13);
             const Instrument& instrument = m_score.staves[staff]->instrument;
-            const auto [symbol, clefLine] = clefSymbol(instrument.clef);
+            const auto [symbol, clefLine] = clefSymbol(m_barClefs[size_t(staff)][size_t(first)]);
             glyph(symbol, {left + 0.7, y + clefLine});
             // The staves of one instrument share a brace and a name.
             int lastOfPart = staff;
@@ -980,6 +1147,82 @@ private:
             if (first == 0 && hasLabels()) {
                 m_out.labels.push_back({instrument.name, {left - (lastOfPart > staff ? 2.2 : 1), (y + partBottom) / 2 + 0.7},
                                         Label::Right, 2.1});
+            }
+        }
+    }
+
+    // A thick and a thin line and dots, to the right of `x` for a start and to the left of it for an end.
+    void placeRepeat(double x, bool start, const std::vector<double>& tops)
+    {
+        const double side = start ? 1 : -1;
+        const double bottom = tops.back() + staffHeight;
+        line({x + side * 0.25, tops[0]}, {x + side * 0.25, bottom}, 0.5);
+        line({x + side * 0.85, tops[0]}, {x + side * 0.85, bottom}, 0.16);
+        for (double top : tops) {
+            for (double y : {1.5, 2.5})
+                glyph(dotSymbol, {start ? x + 1.2 : x - 1.6, top + y});
+        }
+    }
+
+    // The clefs that hold from a bar on stand at the end of the bar before it, even on the line before.
+    void placeClefsBefore(int bar, double x, const std::vector<double>& tops)
+    {
+        if (!clefChanges(bar))
+            return;
+        x -= (m_score.barInfo[bar - 1].repeatEnd ? repeatRoom : 0) + smallClefRoom;
+        for (int staff = 0; staff < m_score.staffCount(); ++staff) {
+            const std::vector<ClefChange>& clefs = m_score.bar(staff, bar).clefs;
+            if (!clefs.empty() && clefs[0].at == Fraction(0))
+                placeSmallClef(clefs[0].clef, x, tops[staff]);
+        }
+    }
+
+    void placeSmallClef(Clef clef, double x, double top)
+    {
+        const auto [symbol, clefLine] = clefSymbol(clef);
+        m_out.glyphs.push_back({symbol, {x + 0.2, top + clefLine}, 0, smallClefScale, 0});
+    }
+
+    // Brackets with a number, which end with a hook where the music goes back.
+    void placeEndings(int first, int last, double y)
+    {
+        for (int bar = first; bar < last;) {
+            const BarInfo& info = m_score.barInfo[bar];
+            if (!info.endings) {
+                ++bar;
+                continue;
+            }
+            const auto [from, to] = barsOfEnding(m_score, bar);
+            const int end = std::min(to, last);
+            const double left = m_out.barStart[bar] + (m_out.musicStart[bar] > m_out.barStart[bar] ? 0.3 : 0.15);
+            const double right = m_out.barEnd[end - 1] - 0.3;
+            line({left, y - 2}, {right, y - 2}, 0.16);
+            if (bar == from) {
+                line({left, y - 2.08}, {left, y}, 0.16);
+                m_out.labels.push_back({endingsText(info.endings) + ".", {left + 0.6, y - 0.1}, Label::Left, 1.8});
+            }
+            if (end == to && m_score.barInfo[to - 1].repeatEnd)
+                line({right, y - 2.08}, {right, y}, 0.16);
+            bar = end;
+        }
+    }
+
+    void placeSigns(int first, int last, double y)
+    {
+        for (int bar = first; bar < last; ++bar) {
+            double x = m_out.barStart[bar] - 0.8;
+            for (const auto& [sign, symbol, scale, below] : {std::tuple(Segno, segnoSign, 0.75, 0.0), std::tuple(Coda, codaSign, 0.6, 0.35)}) {
+                if (!(m_score.barInfo[bar].signs & sign))
+                    continue;
+                m_out.glyphs.push_back({symbol, {x, y - below}, 0, scale, 0});
+                x += 3;
+            }
+            const bool signNext = bar + 1 < last && m_score.barInfo[bar + 1].signs & unsigned(Segno | Coda);
+            double right = m_out.barEnd[bar] - (signNext ? 1.5 : 0);
+            const std::vector<std::string> words = wordsAfter(bar);
+            for (size_t i = words.size(); i-- > 0;) {
+                m_out.labels.push_back({words[i], {right, y}, Label::Right, 1.9});
+                right -= textWidth(words[i], 1.9) + 1;
             }
         }
     }
@@ -1021,7 +1264,7 @@ private:
                 continue;
             const bool isLast = i + 1 == columns.size();
             const Fraction end = isLast ? m_score.barInfo[bar].length() : columns[i + 1].start;
-            const double endX = isLast ? m_out.barEnd[bar] : columns[i + 1].x;
+            const double endX = isLast ? musicEnd(bar) : columns[i + 1].x;
             return columns[i].x + (endX - columns[i].x) * ((at - columns[i].start) / (end - columns[i].start)).toDouble();
         }
         return m_out.musicStart[bar];
@@ -1058,7 +1301,7 @@ private:
                 });
             };
             const double left = from == h.start ? columnX(bar, from.offset) + (hasDynamic(from) ? 2.6 : 0) : m_out.barStart[bar];
-            const double right = to == barEnd ? m_out.barEnd[bar] - (to == h.end ? 0.8 : 0) : columnX(bar, to.offset) - 0.8;
+            const double right = to == barEnd ? musicEnd(bar) - (to == h.end ? 0.8 : 0) : columnX(bar, to.offset) - 0.8;
             const double y = top + reach.dynamics - 0.6;
             if (right <= left)
                 continue;
@@ -1071,7 +1314,7 @@ private:
     void placeJoinedRest(int bar, int count, double top)
     {
         const double from = m_out.musicStart[bar] + 1.5;
-        const double to = m_out.barEnd[bar] - 1.5;
+        const double to = m_out.barEnd[bar] - endRoom(bar + count - 1) - 1.5;
         line({from, top + 2}, {to, top + 2}, 0.8);
         line({from, top + 1}, {from, top + 3}, 0.2);
         line({to, top + 1}, {to, top + 3}, 0.2);
@@ -1086,8 +1329,10 @@ private:
     void placeBar(int staff, int bar, int system, double top)
     {
         BarPlan& plan = m_plans[bar][staff];
-        const double barEnd = m_out.barEnd[bar];
+        const double barEnd = musicEnd(bar);
         placeMarks(staff, bar, top);
+        for (const BarPlan::SmallClef& clef : plan.clefs)
+            placeSmallClef(clef.clef, std::ranges::find(m_columns[bar], clef.at, &Column::start)->x - clef.place, top);
         if (!plan.items(0)) {
             const double x = (m_out.musicStart[bar] + barEnd) / 2 - 0.56;
             // With other voices, the empty first one makes room.
@@ -1106,7 +1351,7 @@ private:
             item.x = column(item) + item.shift;
         for (size_t i = 0; i < items.size(); ++i) {
             const Item& item = items[i];
-            Slot slot{staff, voice.voice, {bar, item.start}, system, column(item), i + 1 < items.size() ? column(items[i + 1]) : m_out.barEnd[bar], top};
+            Slot slot{staff, voice.voice, {bar, item.start}, system, column(item), i + 1 < items.size() ? column(items[i + 1]) : musicEnd(bar), top};
             if (!item.event->isRest()) {
                 slot.highest = highestY(staff, item);
                 slot.lowest = lowestY(staff, item);
@@ -1128,8 +1373,10 @@ private:
                 placeStem(staff, items[i], top);
             i = end;
         }
-        for (Item& item : items)
+        for (Item& item : items) {
             placeArticulations(staff, item, top, shared);
+            placeGraces(item, column(item), top, shared);
+        }
         for (size_t i = 0; i < items.size();) {
             size_t end = i + 1;
             const Id triplet = items[i].event->triplet;
@@ -1190,7 +1437,7 @@ private:
     {
         if (shared)
             return item.stemUp;
-        return articulation == Marcato || articulation == Fermata || !item.stemUp;
+        return articulation == Marcato || articulation == Fermata || articulation & ornaments || !item.stemUp;
     }
 
     void placeArticulations(int staff, const Item& item, double top, bool shared)
@@ -1199,6 +1446,8 @@ private:
         for (const auto& [articulation, symbol] : articulationSymbols) {
             if (!(item.event->articulations & articulation))
                 continue;
+            if (articulation == Fermata)
+                placeOrnament(staff, item, top, shared);
             const bool above = articulationAbove(articulation, item, shared);
             double y = edgeOf(staff, item, top, above);
             const bool outside = articulation == Marcato || articulation == Fermata || articulation == Accent;
@@ -1216,6 +1465,96 @@ private:
             const double height = articulation == Fermata ? 1.4 : articulation == Marcato ? 1.1 : half;
             m_edges[{item.event->id, above}] = y + (above ? -height : height);
         }
+        if (!(item.event->articulations & Fermata))
+            placeOrnament(staff, item, top, shared);
+    }
+
+    // Outside the staff, and closer to the note than a fermata.
+    void placeOrnament(int staff, const Item& item, double top, bool shared)
+    {
+        for (const OrnamentSymbol& o : ornamentSymbols) {
+            if (!(item.event->articulations & o.ornament))
+                continue;
+            const bool above = articulationAbove(o.ornament, item, shared);
+            const double edge = edgeOf(staff, item, top, above);
+            const double y = above ? std::min(edge, top) - 0.5 - o.below : std::max(edge, top + staffHeight) + 0.5 + o.above;
+            const double middle = item.x + headWidth(item.event->duration.value) / 2;
+            m_out.glyphs.push_back({o.symbol, {middle - o.width / 2, y}, item.event->id, 1, item.voice});
+            m_edges[{item.event->id, above}] = above ? y - o.above : y + o.below;
+        }
+    }
+
+    static constexpr double graceStem = 2.4;
+
+    // Up, unless they would run into the voice above.
+    static bool graceStemsUp(const Item& item, bool shared) { return !shared || item.stemUp; }
+
+    void placeGraces(const Item& item, double column, double top, bool shared)
+    {
+        if (item.graces.empty())
+            return;
+        const std::vector<Grace>& graces = item.event->graces;
+        const Id id = item.event->id;
+        const Tone tone = item.voice;
+        const bool up = graceStemsUp(item, shared);
+        const double direction = up ? -1 : 1;
+        const double width = headWidth(NoteValue::Quarter) * graceScale;
+        struct Stem {
+            double x;
+            double from;
+            double tip;
+        };
+        std::vector<Stem> stems;
+        for (size_t g = 0; g < graces.size(); ++g) {
+            const GraceItem& grace = item.graces[g];
+            const double x = column - grace.place;
+            const double high = top + yOf(item, grace.pitches.back());
+            const double low = top + yOf(item, grace.pitches.front());
+            for (size_t i = 0; i < grace.pitches.size(); ++i) {
+                const double y = yOf(item, grace.pitches[i]);
+                const char32_t head = graces[g].value == NoteValue::Whole ? wholeHead : graces[g].value == NoteValue::Half ? halfHead : blackHead;
+                m_out.glyphs.push_back({head, {x, top + y}, id, graceScale, tone});
+                for (double ledger = -1; ledger >= y; --ledger)
+                    line({x - 0.25, top + ledger}, {x + width + 0.25, top + ledger}, 0.13);
+                for (double ledger = 5; ledger <= y; ++ledger)
+                    line({x - 0.25, top + ledger}, {x + width + 0.25, top + ledger}, 0.13);
+                if (const auto& alter = grace.accidentals[i])
+                    m_out.glyphs.push_back({accidentalSymbol(*alter), {x - accidentalWidth(*alter) * graceScale - 0.15, top + y}, id, graceScale, tone});
+            }
+            stems.push_back({up ? x + width - 0.05 : x + 0.05, up ? low : high, up ? high - graceStem : low + graceStem});
+        }
+        const auto flags = [&](size_t i) { return flagCount(graces[i].value); };
+        int beams = flags(0);
+        for (size_t i = 1; i < graces.size(); ++i)
+            beams = std::min(beams, flags(i));
+        const bool beamed = graces.size() > 1 && beams > 0;
+        if (beamed) {
+            double tip = stems[0].tip;
+            for (const Stem& stem : stems)
+                tip = up ? std::min(tip, stem.tip) : std::max(tip, stem.tip);
+            for (Stem& stem : stems)
+                stem.tip = tip;
+            for (int level = 0; level < beams; ++level) {
+                const double y = tip - direction * (0.15 + level * 0.45);
+                m_out.beams.push_back({{stems.front().x - 0.05, y}, {stems.back().x + 0.05, y}, 0.3, tone});
+            }
+        }
+        for (size_t i = 0; i < stems.size(); ++i) {
+            const Stem& stem = stems[i];
+            if (graces[i].value == NoteValue::Whole)
+                continue;
+            m_out.lines.push_back({{stem.x, stem.from}, {stem.x, stem.tip}, 0.1, tone});
+            if (!beamed && flags(i) > 0)
+                m_out.glyphs.push_back({(up ? flagUp8th : flagDown8th) + char32_t(2 * (flags(i) - 1)), {stem.x - 0.05, stem.tip}, id, graceScale, tone});
+            if (graces[i].slash && (!beamed || i == 0)) {
+                const double y = stem.tip - direction * 1.1;
+                m_out.lines.push_back({{stem.x - 0.55, y + 0.45}, {stem.x + 0.75, y - 0.45}, 0.12, tone});
+            }
+        }
+        // A small slur leads to the note, on the side of the heads.
+        const double from = top + (up ? yOf(item, item.graces[0].pitches.front()) + 0.6 : yOf(item, item.graces[0].pitches.back()) - 0.6);
+        const double to = top + (up ? lowestY(0, item) + 0.8 : highestY(0, item) - 0.8);
+        m_out.ties.push_back({{column - item.graces[0].place + width / 2, from}, {item.x + 0.4, to}, !up, 0, tone});
     }
 
     void placeRest(const Item& item, double top, bool shared)
@@ -1241,7 +1580,7 @@ private:
         double rightEdge = item.x + width;
         std::set<double> dotRows;
         for (size_t i = item.pitches.size(); i-- > 0;) {
-            const double y = yOf(staff, item.pitches[i]);
+            const double y = yOf(item, item.pitches[i]);
             const double x = item.x + (item.displaced[i] ? shift : 0);
             rightEdge = std::max(rightEdge, x + width);
             const Tone tone = instrument.canPlay(event.notes[i].pitch()) ? item.voice : warningTone;
@@ -1398,7 +1737,7 @@ private:
                 continue;
             // Ties curve away from the stem; in chords the lower half curves down.
             const bool up = from.shared ? item.stemUp : notes.size() == 1 ? !item.stemUp : i >= (notes.size() + 1) / 2;
-            const double height = yOf(staff, item.pitches[i]) + (up ? -0.7 : 0.7);
+            const double height = yOf(item, item.pitches[i]) + (up ? -0.7 : 0.7);
             const auto y = [&](int s) { return m_out.systems[s].staffTops[staff] + height; };
             const double left = item.x + headWidth(item.event->duration.value) * 0.75 + item.event->duration.dots * 0.9;
             const double right = to.item->x + 0.3;
@@ -1511,6 +1850,8 @@ private:
     std::vector<std::vector<BarPlan>> m_plans;  // per bar, per staff
     std::vector<std::vector<Reach>> m_reaches;  // per system, per staff
     std::vector<Hairpin> m_hairpins;
+    std::vector<Clef> m_lastClefs;             // per staff, at the end of the bars that are planned
+    std::vector<std::vector<Clef>> m_barClefs; // per staff, per bar, at its start
     std::map<std::pair<Id, bool>, double> m_edges; // how far signs on a note reach, above (true) or below
     Layout m_out;
 };

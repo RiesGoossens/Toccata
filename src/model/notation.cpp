@@ -137,6 +137,81 @@ LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, co
     return out;
 }
 
+std::optional<std::vector<Grace>> gracesFromText(const Score& score, int staff, int voice, Moment at, const std::string& text)
+{
+    const Event* event = eventAt(score, staff, voice, at);
+    if (!event || event->isRest())
+        return std::nullopt;
+    std::vector<std::vector<std::string>> words;
+    std::stringstream in(text);
+    for (std::string word; in >> word;) {
+        words.emplace_back();
+        std::stringstream chord(word);
+        for (std::string name; std::getline(chord, name, '+');)
+            words.back().push_back(name);
+    }
+    std::vector<Grace> out(words.size());
+    int near = score.written(staff, at.bar, event->notes.back().pitch()).diatonic();
+    for (size_t i = words.size(); i-- > 0;) {
+        out[i].slash = words.size() == 1;
+        out[i].value = words.size() == 1 ? NoteValue::Eighth : NoteValue::Sixteenth;
+        for (const std::string& name : words[i]) {
+            const size_t step = name.empty() ? std::string::npos : std::string("cdefgabCDEFGAB").find(name[0]);
+            if (step == std::string::npos)
+                return std::nullopt;
+            size_t n = 1;
+            std::optional<int> alter;
+            for (; n < name.size() && (name[n] == '#' || name[n] == 'b' || name[n] == 'n'); ++n)
+                alter = name[n] == 'n' ? 0 : alter.value_or(0) + (name[n] == '#' ? 1 : -1);
+            int position = Pitch::nearest(near, int(step % 7));
+            if (n + 1 == name.size() && name[n] >= '0' && name[n] <= '9')
+                position = 7 * (name[n++] - '0') + int(step % 7);
+            if (n != name.size() || std::abs(alter.value_or(0)) > 2)
+                return std::nullopt;
+            const Pitch pitch = score.sounding(staff, at.bar, Pitch::fromDiatonic(position, alter.value_or(alterInForce(score, staff, at, position))));
+            if (pitch.midi() < 0 || pitch.midi() > 127)
+                return std::nullopt;
+            if (std::ranges::none_of(out[i].notes, [&](const Note& other) { return other.pitch() == pitch; }))
+                out[i].notes.push_back({0, pitch});
+            near = position;
+        }
+        if (out[i].notes.empty())
+            return std::nullopt;
+    }
+    return out;
+}
+
+std::string gracesAt(const Score& score, int staff, int voice, Moment at)
+{
+    std::string out;
+    if (const Event* event = eventAt(score, staff, voice, at)) {
+        for (const Grace& grace : event->graces) {
+            out += out.empty() ? "" : " ";
+            for (size_t i = 0; i < grace.notes.size(); ++i) {
+                const Pitch written = score.written(staff, at.bar, grace.notes[i].pitch());
+                std::string name = written.name();
+                if (written.alter == 0 && alterInForce(score, staff, at, written.diatonic()) != 0)
+                    name.insert(1, "n");
+                out += (i ? "+" : "") + name;
+            }
+        }
+    }
+    return out;
+}
+
+Score withGraces(const Score& score, int staff, int voice, Moment at, std::vector<Grace> graces)
+{
+    Id next = score.nextId;
+    for (Grace& grace : graces) {
+        std::ranges::sort(grace.notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+        for (Note& note : grace.notes)
+            note.id = next++;
+    }
+    Score out = mapNotes(score, {staff, at, advance(score, at, {1, 192}), 0, voice}, [&](Event& event, int, Moment) { event.graces = graces; });
+    out.nextId = next;
+    return out;
+}
+
 std::optional<std::string> chordFromText(const std::string& text)
 {
     std::string out = text;

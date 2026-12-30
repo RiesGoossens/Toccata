@@ -228,6 +228,8 @@ private:
     void saveAs() override;
     void exportMusicXml() override;
     void print() override;
+    void closeScore() override {}
+    void turnScore(int) override {}
 
     void showPalette() override;
     void showKeys() override;

@@ -37,10 +37,30 @@ std::vector<Item> dynamics()
     return out;
 }
 
+std::vector<Item> clefs()
+{
+    return {go("clef.set", {{"clef", "treble"}}, "Treble"), go("clef.set", {{"clef", "bass"}}, "Bass"), go("clef.set", {{"clef", "alto"}}, "Alto"),
+            go("clef.set", {{"clef", "tenor"}}, "Tenor"), line, go("clef.set", {{"clef", ""}})};
+}
+
+std::vector<Item> repeats()
+{
+    std::vector<Item> out = {go("repeat.start"), go("repeat.end"), go("repeat.around"), go("repeat.times"), line};
+    for (const char* number : {"1", "2", "3"})
+        out.push_back(go("ending.set", {{"text", number}}));
+    out.insert(out.end(), {go("ending.ask"), line});
+    for (const char* sign : {"segno", "coda", "toCoda", "fine"})
+        out.push_back(go("sign.toggle", {{"sign", sign}}));
+    out.push_back(line);
+    for (const char* text : {"D.C.", "D.C. al Fine", "D.C. al Coda", "D.S.", "D.S. al Fine", "D.S. al Coda"})
+        out.push_back(go("jump.toggle", {{"text", text}}));
+    return out;
+}
+
 const std::vector<Item>& menuTree()
 {
     static const std::vector<Item> tree = {
-        sub("&File", {go("file.new"), go("file.open"), line, go("file.save"), go("file.saveAs"), go("file.export"), line, go("file.print")}),
+        sub("&File", {go("file.new"), go("file.open"), go("file.close"), line, go("file.save"), go("file.saveAs"), go("file.export"), line, go("file.print")}),
         sub("&Edit", {go("edit.undo"), go("edit.redo"), line, go("music.cut", {{"else", "note"}}), go("music.copy", {{"else", "note"}}),
                       go("music.paste"), go("music.delete", {{"else", "note"}}), line, go("select.all"), go("select.voice"), line,
                       go("music.repeat"), go("music.send"), go("music.transpose"), go("edit.again"), line, go("cursor.goto"), line, go("app.preferences")}),
@@ -48,14 +68,18 @@ const std::vector<Item>& menuTree()
                       sub("Theme", {go("view.theme", {{"name", "light"}}, "Light"), go("view.theme", {{"name", "dark"}}, "Dark"),
                                     go("view.theme", {{"name", "system"}}, "Follow Windows"), line, go("view.paper", {}, "White score paper")}),
                       go("view.contrast", {}, "High contrast"), go("view.size", {{"by", "1"}}), go("view.size", {{"by", "-1"}}), line,
-                      go("app.keypad", {}, "Keypad"), go("app.keypadMove"), go("view.concertPitch", {}, "Concert pitch")}),
-        sub("&Add", {go("instrument.add"), go("bars.insert"), go("bars.append"), line, go("key.set"), go("time.set"), go("tempo.set"),
-                     go("rehearsal.toggle", {}, "Rehearsal mark"), line, sub("Dynamics", dynamics()),
+                      go("app.keypad", {}, "Keypad"), go("app.keypadMove"), go("view.concertPitch", {}, "Concert pitch"), line,
+                      go("file.turn", {{"by", "1"}}), go("file.turn", {{"by", "-1"}})}),
+        sub("&Add", {go("instrument.add"), go("bars.insert"), go("bars.append"), go("pickup.set"), line, go("key.set"), go("time.set"), sub("Clef", clefs()), go("tempo.set"),
+                     go("rehearsal.toggle", {}, "Rehearsal mark"), sub("Repeats and endings", repeats()), line, sub("Dynamics", dynamics()),
                      go("mark.hairpin", {{"kind", "crescendo"}}), go("mark.hairpin", {{"kind", "diminuendo"}}),
                      sub("Articulations", {go("mark.articulation", {{"kind", "staccato"}}), go("mark.articulation", {{"kind", "tenuto"}}),
                                            go("mark.articulation", {{"kind", "accent"}}), go("mark.articulation", {{"kind", "marcato"}}),
                                            go("mark.articulation", {{"kind", "fermata"}})}),
-                     go("mark.slur", {}, "Slur"), line, go("lyrics.set"), go("chords.set")}),
+                     sub("Ornaments", {go("mark.ornament", {{"kind", "trill"}}), go("mark.ornament", {{"kind", "shortTrill"}}),
+                                       go("mark.ornament", {{"kind", "mordent"}}), go("mark.ornament", {{"kind", "turn"}}),
+                                       go("mark.ornament", {{"kind", "invertedTurn"}})}),
+                     go("grace.set", {}, "Grace notes"), go("grace.slash", {}, "Slash through grace notes"), go("mark.slur", {}, "Slur"), line, go("lyrics.set"), go("chords.set")}),
         sub("F&ormat", {sub("Note length", lengths()), both("note.dot", "input.dot", {}, "Dot"), both("note.triplet", "input.triplet", {}, "Triplet"),
                         both("note.tie", "note.enterTied", {}, "Tie"), both("note.makeRest", "note.rest", {}, "Rest"),
                         sub("Accidental", {both("note.accidental", "input.accidental", {{"alter", "-1"}}, "Flat"),

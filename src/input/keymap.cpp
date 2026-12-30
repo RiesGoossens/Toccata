@@ -26,7 +26,7 @@ bool isKeyName(const std::string& key)
         }
     }
     static const std::set<std::string> named = {"Space", "Esc", "Enter", "Left", "Right", "Up", "Down", "Home", "End",
-                                                "PageUp", "PageDown", "Insert", "Delete", "Backspace"};
+                                                "PageUp", "PageDown", "Insert", "Delete", "Backspace", "Tab"};
     if (named.contains(rest))
         return true;
     if (rest.size() == 1)

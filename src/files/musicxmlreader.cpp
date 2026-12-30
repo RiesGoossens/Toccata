@@ -4,12 +4,14 @@
 #include "model/edit.h"
 #include "model/instruments.h"
 #include "model/notation.h"
+#include "model/repeats.h"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <pugixml.hpp>
 #include <set>
+#include <utility>
 
 namespace toccata {
 namespace {
@@ -103,6 +105,12 @@ struct RawPart {
         Moment end; // of a hairpin
     };
     std::vector<Sign> signs;
+    struct Change {
+        Moment at;
+        int staff;
+        Clef clef;
+    };
+    std::vector<Change> clefChanges;
     bool hasNotes = false;
     bool hasDrums = false;
 };
@@ -151,7 +159,7 @@ private:
         BarInfo info;
         Fraction length; // how much music there is
         bool rehearsalDiffers = false;
-        bool isPickup = false;
+        bool unnumbered = false;
     };
 
     void problem(const std::string& text)
@@ -162,8 +170,11 @@ private:
     void leaveOut(const std::string& what) { ++m_left[what]; }
 
     // "bar 3" or "bars 3, 5 and 8", but not a hundred of them.
-    static std::string barsText(const std::set<int>& bars)
+    std::string barsText(const std::set<int>& indices) const
     {
+        std::set<int> bars;
+        for (int index : indices)
+            bars.insert(numberOf(index));
         constexpr size_t most = 8;
         std::string out = bars.size() == 1 ? "bar " : "bars ";
         size_t i = 0;
@@ -175,6 +186,17 @@ private:
         }
         return out;
     }
+
+    // Bars count from 1, except for a pickup bar.
+    int numberOf(int index) const
+    {
+        int out = 0;
+        for (int i = 0; i <= index && i < int(m_bars.size()); ++i)
+            out += !m_bars[size_t(i)].info.pickup;
+        return out;
+    }
+    // The same while reading, when it is not known yet which bars are short.
+    std::string likelyNumber(int index) const { return std::to_string(m_bars[0].unnumbered ? index : index + 1); }
 
     void reportChanges()
     {
@@ -219,12 +241,8 @@ private:
     {
         while (index >= int(m_bars.size())) {
             BarFacts next;
-            if (!m_bars.empty()) {
-                next.info = m_bars.back().info;
-                next.info.tempo = 0;
-                next.info.tempoText.clear();
-                next.info.rehearsal = false;
-            }
+            if (!m_bars.empty())
+                next.info = m_bars.back().info.plain();
             m_bars.push_back(next);
         }
         return m_bars[size_t(index)];
@@ -248,6 +266,7 @@ private:
             part.clue.program = number(midi, 1, 128, 1) - 1;
         m_divisions = 1;
         m_open.clear();
+        m_ending = 0;
         int index = 0;
         for (xml_node measure : node.children("measure")) {
             if (index >= 5000)
@@ -260,21 +279,23 @@ private:
     void readMeasure(xml_node measure, int index, RawPart& part, bool leads)
     {
         BarFacts& facts = bar(index);
-        if (leads && std::string_view(measure.attribute("implicit").value()) == "yes" && index == 0)
-            facts.isPickup = true;
+        if (leads && std::string_view(measure.attribute("implicit").value()) == "yes")
+            facts.unnumbered = true;
+        m_graces.clear();
+        bool endingStops = false;
         Fraction now;
         Fraction reached;
         Fraction chordStart;
         for (xml_node node : measure.children()) {
             if (named(node, "attributes")) {
-                readAttributes(node, index, part, leads);
+                readAttributes(node, index, now, part, leads);
             } else if (named(node, "backup")) {
                 now = std::max(Fraction(0), now - timeOf(node.child("duration")));
             } else if (named(node, "forward")) {
                 now += timeOf(node.child("duration"));
             } else if (named(node, "note")) {
                 if (node.child("grace")) {
-                    leaveOut("grace notes");
+                    readGrace(node, index);
                     continue;
                 }
                 const Fraction length = timeOf(node.child("duration"));
@@ -296,23 +317,101 @@ private:
                 readHarmony(node, index, now, part);
             } else if (named(node, "sound")) {
                 readTempo(node.attribute("tempo").as_double(), index);
+                readJump(node, "", false, false, now, index);
             } else if (named(node, "barline")) {
-                if (node.child("repeat") || node.child("ending"))
-                    leaveOut("repeat signs");
+                endingStops = readBarline(node, index) || endingStops;
             }
             reached = std::max(reached, now);
         }
-        facts.length = std::max(facts.length, reached);
+        for (const auto& [voice, graces] : m_graces) {
+            if (!graces.empty())
+                leaveOut("grace notes after the last note of a bar");
+        }
+        BarFacts& after = bar(index);
+        after.length = std::max(after.length, reached);
+        if (m_ending)
+            after.info.endings = m_ending;
+        if (endingStops)
+            m_ending = 0;
     }
 
-    void readAttributes(xml_node node, int index, RawPart& part, bool leads)
+    // Returns whether an ending is over after this bar.
+    bool readBarline(xml_node node, int index)
+    {
+        BarInfo& info = bar(index).info;
+        const xml_node repeat = node.child("repeat");
+        if (std::string_view(repeat.attribute("direction").value()) == "forward")
+            info.repeatStart = true;
+        else if (repeat)
+            info.repeatEnd = std::clamp(repeat.attribute("times").as_int(2), 2, 20);
+        const xml_node ending = node.child("ending");
+        if (!ending)
+            return false;
+        if (std::string_view(ending.attribute("type").value()) != "start")
+            return true;
+        const auto endings = endingsFromText(ending.attribute("number").value());
+        if (endings && *endings)
+            m_ending = *endings;
+        else
+            leaveOut("some endings");
+        return false;
+    }
+
+    // Whether a sign or a text sends the player somewhere else.
+    bool readJump(xml_node sound, const std::string& words, bool segno, bool coda, Fraction now, int index)
+    {
+        std::string text = replaced(replaced(lower(words), ".", ""), " ", "");
+        text = replaced(replaced(text, "dalsegno", "ds"), "delsegno", "ds");
+        text = replaced(text, "dacapo", "dc");
+        const auto has = [&](const char* attribute) {
+            const std::string_view value = sound.attribute(attribute).value();
+            return !value.empty() && value != "no";
+        };
+        BarInfo& info = bar(index).info;
+        const bool capo = has("dacapo") || text == "dc" || text.starts_with("dcal");
+        if (capo || has("dalsegno") || text == "ds" || text.starts_with("dsal")) {
+            const bool fine = text.find("fine") != std::string::npos;
+            const bool toCoda = text.find("coda") != std::string::npos;
+            info.jump = capo ? (fine ? Jump::DaCapoAlFine : toCoda ? Jump::DaCapoAlCoda : Jump::DaCapo)
+                             : (fine ? Jump::DalSegnoAlFine : toCoda ? Jump::DalSegnoAlCoda : Jump::DalSegno);
+            return true;
+        }
+        // The symbol of the coda also stands where the player leaves, mostly at the end of a bar.
+        if (has("tocoda") || text == "tocoda" || (coda && !has("coda") && now > Fraction(0)))
+            info.signs |= ToCoda;
+        else if (has("fine") || text == "fine")
+            info.signs |= Fine;
+        else if (segno || has("segno"))
+            info.signs |= Segno;
+        else if (coda || has("coda"))
+            info.signs |= Coda;
+        else
+            return false;
+        return true;
+    }
+
+    void readGrace(xml_node node, int index)
+    {
+        const std::optional<Note> note = readPitch(node, index);
+        if (!note || node.child("cue"))
+            return;
+        std::vector<Grace>& list = m_graces[{std::max(1, node.child("staff").text().as_int(1)) - 1, node.child("voice").text().as_int(1)}];
+        if (!node.child("chord") || list.empty()) {
+            const auto value = std::ranges::find(valueNames, textOf(node.child("type")));
+            const bool slash = std::string_view(node.child("grace").attribute("slash").value()) == "yes";
+            list.push_back({{}, value == std::end(valueNames) ? NoteValue::Eighth : NoteValue(value - std::begin(valueNames)), slash});
+        }
+        list.back().notes.push_back(*note);
+    }
+
+    void readAttributes(xml_node node, int index, Fraction now, RawPart& part, bool leads)
     {
         if (const xml_node d = node.child("divisions"))
             m_divisions = number(d, 1, 1'000'000, 1);
         if (const xml_node staves = node.child("staves"))
             part.clue.staves = std::max(part.clue.staves, number(staves, 1, 8, 1));
         for (xml_node clef : node.children("clef"))
-            readClef(clef, index, part);
+            readClef(clef, {index, now}, part);
         if (const xml_node change = node.child("transpose"); change && index == 0) {
             const int octaves = number(change.child("octave-change"), -3, 3, 0);
             const int chromatic = number(change.child("chromatic"), -36, 36, 0);
@@ -327,7 +426,7 @@ private:
         } else if (change && index > 0
                    && number(change.child("chromatic"), -36, 36, 0) + 12 * number(change.child("octave-change"), -3, 3, 0) != -part.clue.semitones) {
             problem("\u201C" + part.clue.name + "\u201D changes to another transposing instrument. Check its notes from bar "
-                    + std::to_string(index + 1) + ".");
+                    + likelyNumber(index) + ".");
         }
         if (const xml_node key = node.child("key"); key.child("fifths")) {
             // The key as it is written, less what the instrument adds.
@@ -346,17 +445,17 @@ private:
             if (info.isValid() && info.beats <= 32 && info.beatUnit <= 16)
                 facts.info = info;
             else
-                problem("The time signature of bar " + std::to_string(index + 1) + " was changed, because Toccata does not know it.");
+                problem("The time signature of bar " + likelyNumber(index) + " was changed, because Toccata does not know it.");
         }
     }
 
-    void readClef(xml_node node, int index, RawPart& part)
+    void readClef(xml_node node, Moment at, RawPart& part)
     {
         const size_t staff = size_t(std::clamp(node.attribute("number").as_int(1), 1, 8) - 1);
         const std::string sign = textOf(node.child("sign"));
         const int octave = number(node.child("clef-octave-change"), -2, 2, 0);
         const int line = number(node.child("line"), 1, 5, sign == "C" ? 3 : 2);
-        const Clef clef = sign == "F" ? Clef::Bass : sign == "C" ? (line == 3 ? Clef::Alto : Clef::Bass)
+        const Clef clef = sign == "F" ? Clef::Bass : sign == "C" ? (line == 4 ? Clef::Tenor : line == 5 ? Clef::Bass : Clef::Alto)
             : octave == -1 ? Clef::Treble8Below : Clef::Treble;
         if (part.clefs.size() <= staff)
             part.clefs.resize(staff + 1, -1);
@@ -364,8 +463,8 @@ private:
             part.clefs[staff] = int(clef);
             if (staff == 0)
                 part.clue.octaveOfClef = sign == "percussion" || sign == "TAB" ? 0 : octave;
-        } else if (part.clefs[staff] != int(clef) && index > 0) {
-            problem("Clef changes were left out. Each staff keeps its first clef.");
+        } else {
+            part.clefChanges.push_back({at, int(staff), clef});
         }
     }
 
@@ -381,6 +480,8 @@ private:
         const int staff = std::max(1, node.child("staff").text().as_int(1)) - 1;
         std::string words;
         bool hasTempo = false;
+        bool segno = false;
+        bool coda = false;
         for (xml_node type : node.children("direction-type")) {
             for (xml_node what : type.children()) {
                 if (named(what, "words")) {
@@ -401,15 +502,17 @@ private:
                     problem("Notes under an 8va or 8vb line are written out at their real height.");
                 } else if (named(what, "pedal")) {
                     leaveOut("pedal marks");
-                } else if (named(what, "segno") || named(what, "coda")) {
-                    leaveOut("repeat signs");
+                } else if (named(what, "segno")) {
+                    segno = true;
+                } else if (named(what, "coda")) {
+                    coda = true;
                 }
             }
         }
         const xml_node sound = node.child("sound");
         const bool changesTempo = hasTempo || sound.attribute("tempo");
         readTempo(sound.attribute("tempo").as_double(), index);
-        if (words.empty())
+        if (readJump(sound, words, segno, coda, now, index) || words.empty())
             return;
         BarInfo& info = bar(index).info;
         if (changesTempo && info.tempo > 0 && info.tempoText.empty())
@@ -509,6 +612,21 @@ private:
             leaveOut("some chord symbols");
     }
 
+    std::optional<Note> readPitch(xml_node node, int index)
+    {
+        const xml_node p = node.child("pitch");
+        if (!p)
+            return std::nullopt;
+        const std::string step = trimmed(textOf(p.child("step")));
+        const size_t s = step.size() == 1 ? std::string("CDEFGAB").find(step) : std::string::npos;
+        const double alter = p.child("alter").text().as_double();
+        if (s == std::string::npos)
+            throw FileError("The file is damaged: bar " + likelyNumber(index) + " has a note without a pitch.");
+        if (alter != std::round(alter))
+            problem("Quarter tones were rounded to the nearest semitone.");
+        return Note{0, Pitch{int(s), int(std::clamp(std::round(alter), -2.0, 2.0)), number(p.child("octave"), -1, 9, 4)}};
+    }
+
     void readNote(xml_node node, int index, bool inChord, Fraction start, Fraction length, RawPart& part)
     {
         const int staff = std::max(1, node.child("staff").text().as_int(1)) - 1;
@@ -518,18 +636,8 @@ private:
             part.hasDrums = true;
             return;
         }
-        std::optional<Note> note;
-        if (const xml_node p = node.child("pitch")) {
-            const std::string step = trimmed(textOf(p.child("step")));
-            const size_t s = step.size() == 1 ? std::string("CDEFGAB").find(step) : std::string::npos;
-            const double alter = p.child("alter").text().as_double();
-            if (s == std::string::npos)
-                throw FileError("The file is damaged: bar " + std::to_string(index + 1) + " has a note without a pitch.");
-            if (alter != std::round(alter))
-                problem("Quarter tones were rounded to the nearest semitone.");
-            note = Note{0, Pitch{int(s), int(std::clamp(std::round(alter), -2.0, 2.0)), number(p.child("octave"), -1, 9, 4)}};
-            part.hasNotes = true;
-        }
+        std::optional<Note> note = readPitch(node, index);
+        part.hasNotes = part.hasNotes || note;
         for (xml_node tie : node.children("tie")) {
             if (note && std::string_view(tie.attribute("type").value()) == "start")
                 note->tiedToNext = true;
@@ -545,8 +653,10 @@ private:
         Raw raw;
         raw.start = start;
         raw.length = length;
-        if (note)
+        if (note) {
             raw.event.notes.push_back(*note);
+            raw.event.graces = std::exchange(m_graces[{staff, voice}], {});
+        }
         for (xml_node tie : node.children("tie"))
             raw.tiedInto = raw.tiedInto || std::string_view(tie.attribute("type").value()) == "stop";
         if (const xml_node change = node.child("time-modification")) {
@@ -577,7 +687,8 @@ private:
                     for (xml_node a : what.children())
                         readArticulation(a.name(), raw.event);
                 } else if (named(what, "ornaments")) {
-                    leaveOut("ornaments");
+                    for (xml_node o : what.children())
+                        readOrnament(o.name(), raw.event);
                 } else if (named(what, "technical")) {
                     leaveOut("fingerings and playing techniques");
                 } else if (named(what, "arpeggiate") || named(what, "non-arpeggiate")) {
@@ -587,6 +698,23 @@ private:
                 }
             }
         }
+    }
+
+    void readOrnament(std::string_view name, Event& event)
+    {
+        if (name.starts_with("delayed-"))
+            name.remove_prefix(8);
+        const auto known = std::ranges::find_if(ornamentNames, [&](const auto& o) { return name == o.second; });
+        if (known != std::end(ornamentNames) && !(event.articulations & ornaments))
+            event.articulations |= known->first;
+        else if (name == "tremolo")
+            leaveOut("tremolos");
+        else if (name == "wavy-line")
+            leaveOut("lines after trills");
+        else if (name == "accidental-mark")
+            leaveOut("accidentals on ornaments");
+        else
+            leaveOut("some ornaments");
     }
 
     void readArticulation(std::string_view name, Event& event)
@@ -702,12 +830,12 @@ private:
             BarFacts& facts = m_bars[i];
             const Fraction length = nearest(facts.length);
             if (length < facts.info.length()) {
-                facts.isPickup = i == 0 && length > Fraction(0);
-                if (facts.isPickup)
-                    problem("The pickup bar starts with rests, because Toccata cannot make it shorter yet.");
+                if (length > Fraction(0)) {
+                    facts.info.shorter = length;
+                    facts.info.pickup = i == 0 || facts.unnumbered;
+                }
                 continue;
             }
-            facts.isPickup = false;
             if (length == facts.info.length())
                 continue;
             BarInfo longer = facts.info;
@@ -716,9 +844,9 @@ private:
             longer.beats = int(beats.num() / beats.den());
             if (longer.isValid() && longer.beats <= 32 && longer.length() == length) {
                 facts.info = longer;
-                m_longer.insert(int(i) + 1);
+                m_longer.insert(int(i));
             } else {
-                m_cut.insert(int(i) + 1);
+                m_cut.insert(int(i));
             }
         }
     }
@@ -821,14 +949,13 @@ private:
                 bars[b].voices[v] = buildVoice(score, index, part.clue.octaveOfClef, int(b), found->second, holds);
             }
         }
-        const Fraction shift = pickupShift();
         for (const RawPart::Sign& sign : part.signs) {
             if (sign.staff != fileStaff)
                 continue;
-            const auto place = [&](int barIndex, Fraction at) { return nearest(std::max(Fraction(0), at + (barIndex == 0 ? shift : 0))); };
+            const auto place = [](Fraction at) { return nearest(std::max(Fraction(0), at)); };
             const Fraction length = m_bars[size_t(sign.bar)].info.length();
             Mark mark = sign.mark;
-            mark.at = place(sign.bar, mark.at);
+            mark.at = place(mark.at);
             int barIndex = sign.bar;
             if (mark.at >= length) {
                 if (mark.isHairpin() && barIndex + 1 < int(m_bars.size())) {
@@ -839,7 +966,7 @@ private:
                 }
             }
             if (mark.isHairpin()) {
-                const Moment end{sign.end.bar, std::min(place(sign.end.bar, sign.end.offset), m_bars[size_t(sign.end.bar)].info.length())};
+                const Moment end{sign.end.bar, std::min(place(sign.end.offset), m_bars[size_t(sign.end.bar)].info.length())};
                 if (end <= Moment{barIndex, mark.at})
                     continue;
                 mark.length = distance(score, {barIndex, mark.at}, end);
@@ -854,6 +981,21 @@ private:
             if (std::ranges::none_of(marks, [&](const Mark& m) { return m.at == mark.at && (m.kind == mark.kind || (m.isHairpin() && mark.isHairpin())); }))
                 marks.push_back(mark);
         }
+        Clef clef = staff.instrument.clef;
+        for (const RawPart::Change& change : part.clefChanges) {
+            // One after the last note of a bar is for the next bar.
+            Moment at{change.at.bar, nearest(change.at.offset)};
+            if (at.offset >= m_bars[size_t(at.bar)].info.length())
+                at = {at.bar + 1, 0};
+            if (change.staff != fileStaff || at.bar >= int(bars.size()))
+                continue;
+            std::vector<ClefChange>& clefs = bars[size_t(at.bar)].clefs;
+            if (!clefs.empty() && clefs.back().at >= at.offset)
+                continue; // the same one again, from another voice
+            if (change.clef != clef)
+                clefs.push_back({at.offset, change.clef});
+            clef = change.clef;
+        }
         for (size_t b = 0; b < bars.size(); ++b) {
             std::ranges::stable_sort(bars[b].marks, {}, [](const Mark& m) { return std::pair(m.at, int(m.kind)); });
             while (bars[b].voices.size() > 1 && bars[b].voices.back().events.empty())
@@ -862,20 +1004,10 @@ private:
         }
     }
 
-    // How far the music of a pickup bar moves to the right.
-    Fraction pickupShift() const
-    {
-        return m_bars[0].isPickup ? m_bars[0].info.length() - nearest(m_bars[0].length) : Fraction(0);
-    }
-
     Voice buildVoice(Score& score, int staff, int octaveOfClef, int barIndex, std::vector<Raw> list, bool& holds)
     {
         std::ranges::stable_sort(list, {}, &Raw::start);
         const Fraction length = m_bars[size_t(barIndex)].info.length();
-        if (barIndex == 0) {
-            for (Raw& raw : list)
-                raw.start += pickupShift();
-        }
         Voice voice;
         Fraction now;
         const auto rest = [&](Fraction until) {
@@ -883,18 +1015,24 @@ private:
                 voice.events.push_back({score.nextId++, d, {}});
             now = std::max(now, until);
         };
-        const auto finish = [&](Raw& raw) {
-            Event& event = raw.event;
-            for (Note& note : event.notes) {
+        const auto finishNotes = [&](std::vector<Note>& notes) {
+            for (Note& note : notes) {
                 note.id = score.nextId++;
                 // As it stands on the page, which leaves out an octave that the clef adds.
                 const Pitch page = transposeBy(note.pitch(), -7 * octaveOfClef, -12 * octaveOfClef);
                 note.content = score.sounding(staff, barIndex, page);
             }
-            std::erase_if(event.notes, [](const Note& n) { return n.pitch().midi() < 0 || n.pitch().midi() > 127; });
-            std::ranges::stable_sort(event.notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
-            const auto same = std::ranges::unique(event.notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
-            event.notes.erase(same.begin(), same.end());
+            std::erase_if(notes, [](const Note& n) { return n.pitch().midi() < 0 || n.pitch().midi() > 127; });
+            std::ranges::stable_sort(notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+            const auto same = std::ranges::unique(notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+            notes.erase(same.begin(), same.end());
+        };
+        const auto finish = [&](Raw& raw) {
+            Event& event = raw.event;
+            finishNotes(event.notes);
+            for (Grace& grace : event.graces)
+                finishNotes(grace.notes);
+            std::erase_if(event.graces, [](const Grace& grace) { return grace.notes.empty(); });
             if (event.isRest()) {
                 event = Event{};
                 holds = false;
@@ -948,9 +1086,9 @@ private:
             const Fraction end = std::min(length, nearest(raw.start + raw.length));
             if (start != raw.start || nearest(raw.start + raw.length) != raw.start + raw.length || raw.uneven || raw.inTriplet) {
                 if (raw.uneven || raw.inTriplet)
-                    m_uneven.insert(barIndex + 1);
+                    m_uneven.insert(barIndex);
                 else
-                    m_moved.insert(barIndex + 1);
+                    m_moved.insert(barIndex);
             }
             if (end <= start)
                 continue;
@@ -970,6 +1108,7 @@ private:
                 }
                 if (d > 0) {
                     event.lyric.clear();
+                    event.graces.clear();
                     event.articulations = 0;
                     event.slurStart = false;
                 }
@@ -985,11 +1124,13 @@ private:
 
     std::vector<std::string> m_problems;
     std::map<std::string, int> m_left; // what was left out, and how often
-    // Bars, from 1, where something was changed.
+    // Bars where something was changed.
     std::set<int> m_longer, m_cut, m_moved, m_uneven;
     std::vector<BarFacts> m_bars;
     std::map<int, std::string> m_rehearsals;
     std::map<int, RawPart::Sign> m_open; // hairpins without an end so far
+    std::map<std::pair<int, int>, std::vector<Grace>> m_graces; // of a staff and voice, before the next note
+    unsigned m_ending = 0; // the endings that go on
     int m_divisions = 1;
     bool m_hasTime = false;
 };

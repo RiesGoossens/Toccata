@@ -3,6 +3,7 @@
 #include "model/edit.h"
 #include "model/instruments.h"
 #include "model/notation.h"
+#include "model/repeats.h"
 
 #include <algorithm>
 #include <charconv>
@@ -130,14 +131,7 @@ int referencePosition(const Editor& e)
             return score.written(staff, at->bar, event->notes.front().pitch()).diatonic();
         at = previousMoment(score, staff, e.doc.voice, *at);
     }
-    return middleLine(score.staves[staff]->instrument.clef);
-}
-
-// A scale has seven steps, so exactly one octave is nearest: at most three steps away.
-int nearestOctave(int reference, int step)
-{
-    int up = Pitch::stepOf(step - reference);
-    return reference + (up > 3 ? up - 7 : up);
+    return score.middleLineAt(staff, e.doc.cursor);
 }
 
 void moveCursor(Editor& e, Moment to)
@@ -256,7 +250,7 @@ Result enterNote(Editor& e, const Args& args)
     const auto step = stepArg(args);
     if (!step)
         return Result::fail("Unknown note name.");
-    const int position = nearestOctave(referencePosition(e), *step);
+    const int position = Pitch::nearest(referencePosition(e), *step);
     const int alter = e.inputAccidental.value_or(alterInForce(e.score(), e.doc.staff, e.doc.cursor, position));
     const Pitch pitch = e.score().sounding(e.doc.staff, e.doc.cursor.bar, Pitch::fromDiatonic(position, alter));
     if (!playable(pitch))
@@ -632,11 +626,25 @@ std::pair<int, int> barsFor(const Editor& e, const std::function<bool(const BarI
     return {first, end};
 }
 
-std::string describeBars(int first, int end)
+std::string describeBars(const Score& score, int first, int end)
 {
-    return end - first == 1 ? "bar " + std::to_string(first + 1)
-                            : "bars " + std::to_string(first + 1) + " to " + std::to_string(end);
+    if (end - first == 1)
+        return score.barName(first);
+    const std::string last = std::to_string(score.barNumber(end - 1));
+    return score.barNumber(first) == 0 ? "the pickup bar to bar " + last
+                                       : "bars " + std::to_string(score.barNumber(first)) + " to " + last;
 }
+
+// The last bar that the selection has music of, or the current one.
+int lastBar(const Editor& e)
+{
+    const int last = e.score().barCount() - 1;
+    if (const auto& s = e.doc.selection)
+        return std::min(s->end.offset > Fraction(0) ? s->end.bar : s->end.bar - 1, last);
+    return std::min(e.currentMoment().bar, last);
+}
+
+int firstBar(const Editor& e) { return e.doc.selection ? e.doc.selection->start.bar : lastBar(e); }
 
 Result setKey(Editor& e, const Args& args)
 {
@@ -645,7 +653,7 @@ Result setKey(Editor& e, const Args& args)
         return Result::fail("Type a key such as D, Bb or F#m.");
     const auto [first, end] = barsFor(e, [](const BarInfo& a, const BarInfo& b) { return a.fifths == b.fifths; });
     e.doc.score = withKey(e.score(), first, end, *fifths);
-    return {true, "Changed the key of " + describeBars(first, end) + "."};
+    return {true, "Changed the key of " + describeBars(e.score(), first, end) + "."};
 }
 
 Result setTime(Editor& e, const Args& args)
@@ -657,7 +665,7 @@ Result setTime(Editor& e, const Args& args)
     const int before = e.score().barCount();
     e.doc.score = withTime(e.score(), first, end, info->beats, info->beatUnit);
     moveCursor(e, {first, 0});
-    return {true, "Changed the time signature of " + describeBars(first, end + e.score().barCount() - before) + "."};
+    return {true, "Changed the time signature of " + describeBars(e.score(), first, end + e.score().barCount() - before) + "."};
 }
 
 // After copying or deleting, the next movement starts from the top left of the music.
@@ -730,22 +738,24 @@ Result pasteMusic(Editor& e, const Args&)
 
 Result insertEmptyBars(Editor& e, const Args& args)
 {
-    const Moment at = e.doc.selection ? e.doc.selection->start : e.currentMoment();
+    Moment at = e.doc.selection ? e.doc.selection->start : e.currentMoment();
     const Range one{e.doc.staff, {at.bar, 0}, {at.bar + 1, 0}};
     const Range& like = e.doc.selection ? *e.doc.selection : one;
     const int count = args.number("count").value_or(
         like.end.bar + (like.end.offset > Fraction(0) ? 1 : 0) - like.start.bar);
     if (count < 1 || count > 1000)
         return Result::fail("Type a number of bars from 1 to 1000.");
+    if (at.bar == 0 && e.score().barInfo[0].pickup)
+        at.bar = 1; // nothing comes before a pickup bar
     e.doc.score = insertBars(e.score(), at.bar, count);
     moveCursor(e, {at.bar, 0});
-    return {true, "Inserted " + plural(count, "bar") + " at bar " + std::to_string(at.bar + 1) + "."};
+    return {true, "Inserted " + plural(count, "bar") + " at " + e.score().barName(at.bar) + "."};
 }
 
 Result appendBar(Editor& e, const Args&)
 {
     e.doc.score = insertBars(e.score(), e.score().barCount(), 1);
-    return {true, "Added bar " + std::to_string(e.score().barCount()) + "."};
+    return {true, "Added " + e.score().barName(e.score().barCount() - 1) + "."};
 }
 
 Result removeWholeBars(Editor& e, const Args& args)
@@ -779,9 +789,12 @@ Result goTo(Editor& e, const Args& args)
 {
     const Score& score = e.score();
     if (const auto bar = args.number("bar")) {
-        if (*bar < 1 || *bar > score.barCount())
-            return Result::fail("Type a bar number from 1 to " + std::to_string(score.barCount()) + ".");
-        moveCursor(e, {*bar - 1, 0});
+        const auto found = score.barWithNumber(*bar);
+        if (!found) {
+            return Result::fail("Type a bar number from " + std::to_string(score.barNumber(0)) + " to "
+                                + std::to_string(score.barNumber(score.barCount() - 1)) + ".");
+        }
+        moveCursor(e, {*found, 0});
         return {};
     }
     const std::string text = lower(args.text("bar"));
@@ -951,6 +964,234 @@ Result markArticulation(Editor& e, const Args& args)
     return {true, (all ? "Removed the " : "Added ") + found->first + "."};
 }
 
+Result markOrnament(Editor& e, const Args& args)
+{
+    static const std::map<std::string, std::pair<Articulation, const char*>> known = {
+        {"trill", {Trill, "trill"}}, {"turn", {Turn, "turn"}}, {"invertedTurn", {InvertedTurn, "inverted turn"}},
+        {"mordent", {Mordent, "mordent"}}, {"shortTrill", {ShortTrill, "short trill"}}};
+    const auto found = known.find(args.text("kind"));
+    if (found == known.end())
+        return Result::fail("Unknown ornament.");
+    const auto [ornament, name] = found->second;
+    const Range range = markedRange(e);
+    bool all = true;
+    mapNotes(e.score(), range, [&](Event& event, int, Moment) { all = all && (event.articulations & ornament); });
+    e.doc.score = mapNotes(e.score(), range, [&](Event& event, int, Moment) {
+        event.articulations = (event.articulations & ~ornaments) | (all ? 0u : unsigned(ornament));
+    });
+    return {true, (all ? "Removed the " : "Added ") + std::string(all ? "" : ornament == InvertedTurn ? "an " : "a ") + name + "."};
+}
+
+Result setGraces(Editor& e, const Args& args)
+{
+    const Moment at = e.currentMoment();
+    const auto graces = gracesFromText(e.score(), e.doc.staff, e.doc.voice, at, args.text("text"));
+    if (!graces)
+        return Result::fail("Type note names such as D E, F# or D5. Notes joined with + sound together.");
+    if (graces->empty() && e.currentEvent()->graces.empty())
+        return Result::fail("Type the grace notes that go before this note, such as D E.");
+    e.doc.score = withGraces(e.score(), e.doc.staff, e.doc.voice, at, *graces);
+    return {true, graces->empty() ? "Removed the grace notes." : graces->size() == 1 ? "Added a grace note." : "Added " + plural(int(graces->size()), "grace note") + "."};
+}
+
+Result toggleSlash(Editor& e, const Args&)
+{
+    const Range range = markedRange(e);
+    bool any = false;
+    bool all = true;
+    const auto each = [&](const std::function<void(Grace&)>& change) {
+        return mapNotes(e.score(), range, [&](Event& event, int, Moment) { std::ranges::for_each(event.graces, change); });
+    };
+    each([&](Grace& grace) {
+        any = true;
+        all = all && grace.slash;
+    });
+    if (!any)
+        return Result::fail("There are no grace notes here. Add them first.");
+    e.doc.score = each([&](Grace& grace) { grace.slash = !all; });
+    return {true, all ? "Grace notes without a slash." : "Grace notes with a slash, played as short as possible."};
+}
+
+// From the current note to the next change, or over the selection.
+Result setClef(Editor& e, const Args& args)
+{
+    static const std::map<std::string, Clef> known = {
+        {"treble", Clef::Treble}, {"bass", Clef::Bass}, {"alto", Clef::Alto}, {"tenor", Clef::Tenor}};
+    const auto found = known.find(args.text("clef"));
+    const bool remove = args.text("clef").empty();
+    if (found == known.end() && !remove)
+        return Result::fail("Unknown clef.");
+    const auto& s = e.doc.selection;
+    // While writing, it is for the notes that come now.
+    const Moment at = s ? s->start : e.mode == Mode::Write ? e.doc.cursor : e.currentMoment();
+    if (at.bar >= e.score().barCount())
+        return Result::fail("The cursor is at the end of the score.");
+    const int first = s ? s->staff : e.doc.staff;
+    const auto same = [&](int staff) {
+        // A guitar keeps the 8 below its treble clef.
+        const Clef own = e.score().staves[staff]->instrument.clef;
+        return found->second == Clef::Treble && own == Clef::Treble8Below ? own : found->second;
+    };
+    if (!remove && !s && e.score().clefAt(first, at) == same(first))
+        return Result::fail("The staff has a " + found->first + " clef here already.");
+    Score out = e.score();
+    for (int staff = first; staff <= (s ? s->lastStaff() : first); ++staff)
+        out = withClef(out, staff, at, s ? std::optional(s->end) : std::nullopt, remove ? std::nullopt : std::optional(same(staff)));
+    e.doc.score = std::move(out);
+    if (remove)
+        return {true, "Removed the clef changes."};
+    return {true, std::string(1, char(found->first[0] - 32)) + found->first.substr(1) + " clef from here on" + (s ? ", up to the end of the selection." : ".")};
+}
+
+Result toggleRepeatStart(Editor& e, const Args&)
+{
+    bool& start = e.doc.score.barInfo[firstBar(e)].repeatStart;
+    start = !start;
+    return {true, (start ? "The repeat starts at " : "Removed the start of the repeat at ") + e.score().barName(firstBar(e)) + "."};
+}
+
+Result toggleRepeatEnd(Editor& e, const Args&)
+{
+    int& end = e.doc.score.barInfo[lastBar(e)].repeatEnd;
+    end = end ? 0 : 2;
+    return {true, (end ? "The repeat ends after " : "Removed the end of the repeat after ") + e.score().barName(lastBar(e)) + "."};
+}
+
+Result repeatAround(Editor& e, const Args&)
+{
+    BarInfo& first = e.doc.score.barInfo[firstBar(e)];
+    BarInfo& last = e.doc.score.barInfo[lastBar(e)];
+    const bool remove = first.repeatStart && last.repeatEnd;
+    first.repeatStart = !remove;
+    last.repeatEnd = remove ? 0 : std::max(2, last.repeatEnd);
+    return {true, (remove ? "Removed the repeat signs around " : "Repeat signs around ") + describeBars(e.score(), firstBar(e), lastBar(e) + 1) + "."};
+}
+
+// The end of the repeat that the cursor is in.
+int repeatEndFrom(const Editor& e)
+{
+    const std::vector<BarInfo>& info = e.score().barInfo;
+    const auto it = std::find_if(info.begin() + lastBar(e), info.end(), [](const BarInfo& i) { return i.repeatEnd > 0; });
+    return it == info.end() ? -1 : int(it - info.begin());
+}
+
+Result setTimes(Editor& e, const Args& args)
+{
+    const int bar = repeatEndFrom(e);
+    const auto times = args.number("times");
+    if (bar < 0)
+        return Result::fail("There is no end of a repeat from here on.");
+    if (!times || *times < 2 || *times > 20)
+        return Result::fail("Type how often the music is played, from 2 to 20.");
+    e.doc.score.barInfo[bar].repeatEnd = *times;
+    return {true, "The repeat that ends after " + e.score().barName(bar) + " is played " + std::to_string(*times) + " times."};
+}
+
+Result setEnding(Editor& e, const Args& args)
+{
+    const auto endings = endingsFromText(args.text("text"));
+    if (!endings)
+        return Result::fail("Type the number of the ending, such as 1, or 1, 2 for both.");
+    std::vector<BarInfo>& info = e.doc.score.barInfo;
+    const int first = firstBar(e);
+    const int last = lastBar(e);
+    const std::string bars = describeBars(e.score(), first, last + 1);
+    const bool there = std::all_of(info.begin() + first, info.begin() + last + 1, [&](const BarInfo& i) { return i.endings == *endings; });
+    for (int bar = first; bar <= last; ++bar)
+        info[bar].endings = there ? 0 : *endings;
+    if (there || !*endings)
+        return {true, "Removed the ending from " + bars + "."};
+    // The music goes back after a first ending, and after one that another follows.
+    if (*endings & 1 && !info[last].repeatEnd)
+        info[last].repeatEnd = 2;
+    if (first > 0 && info[first - 1].endings && info[first - 1].endings != *endings && !info[first - 1].repeatEnd)
+        info[first - 1].repeatEnd = 2;
+    return {true, "Ending " + endingsText(*endings) + " in " + bars + "."};
+}
+
+Result toggleSign(Editor& e, const Args& args)
+{
+    static const std::map<std::string, Sign> known = {{"segno", Segno}, {"coda", Coda}, {"toCoda", ToCoda}, {"fine", Fine}};
+    const auto found = known.find(args.text("sign"));
+    if (found == known.end())
+        return Result::fail("Unknown sign.");
+    const Sign sign = found->second;
+    const bool atStart = sign == Segno || sign == Coda;
+    const int bar = atStart ? firstBar(e) : lastBar(e);
+    std::vector<BarInfo>& info = e.doc.score.barInfo;
+    const bool there = info[bar].signs & sign;
+    // There is only one place to jump to.
+    if (atStart && !there)
+        std::ranges::for_each(info, [&](BarInfo& i) { i.signs &= ~unsigned(sign); });
+    info[bar].signs ^= sign;
+    return {true, there ? "Removed the sign." : signText(sign) + (atStart ? " at the start of " : " at the end of ") + e.score().barName(bar) + "."};
+}
+
+Result toggleJump(Editor& e, const Args& args)
+{
+    for (const Jump jump : {Jump::DaCapo, Jump::DaCapoAlFine, Jump::DaCapoAlCoda, Jump::DalSegno, Jump::DalSegnoAlFine, Jump::DalSegnoAlCoda}) {
+        if (jumpText(jump) != args.text("text"))
+            continue;
+        Jump& there = e.doc.score.barInfo[lastBar(e)].jump;
+        there = there == jump ? Jump::None : jump;
+        const std::string where = " at the end of " + e.score().barName(lastBar(e)) + ".";
+        return {true, (there == jump ? "" : "Removed ") + jumpText(jump) + where};
+    }
+    return Result::fail("Unknown sign.");
+}
+
+// From "1" or "1.5", in beats, or "3/8".
+std::optional<Fraction> pickupFromText(const std::string& text, const BarInfo& info)
+{
+    std::string s;
+    std::ranges::copy_if(text, std::back_inserter(s), [](char c) { return c != ' '; });
+    if (s.empty())
+        return Fraction(0);
+    const size_t split = s.find_first_of("/.,");
+    const auto whole = Args{{"n", s.substr(0, split)}}.number("n");
+    if (!whole || *whole < 0 || *whole > 64)
+        return std::nullopt;
+    if (split == std::string::npos)
+        return Fraction(*whole, info.beatUnit);
+    const auto rest = Args{{"n", s.substr(split + 1)}}.number("n");
+    if (!rest || *rest < 0 || s.size() - split > 4)
+        return std::nullopt;
+    Fraction out;
+    if (s[split] == '/') {
+        if (*rest == 0)
+            return std::nullopt;
+        out = Fraction(*whole, *rest);
+    } else {
+        int64_t scale = 1;
+        for (size_t i = split + 1; i < s.size(); ++i)
+            scale *= 10;
+        out = (Fraction(*whole) + Fraction(*rest, scale)) * Fraction(1, info.beatUnit);
+    }
+    return out.isMultipleOf({1, 64}) ? std::optional(out) : std::nullopt;
+}
+
+Result setPickup(Editor& e, const Args& args)
+{
+    const BarInfo& info = e.score().barInfo[0];
+    const auto length = pickupFromText(args.text("length"), info);
+    if (!length)
+        return Result::fail("Type a number of beats, such as 1, or a length such as 3/8.");
+    const bool exists = info.pickup;
+    if (*length == Fraction(0) && !exists)
+        return Result::fail("There is no pickup bar. Type how many beats it gets, such as 1.");
+    if (*length >= info.fullLength())
+        return Result::fail("A pickup bar is shorter than the other bars.");
+    auto out = withPickup(e.score(), *length);
+    if (!out)
+        return Result::fail("The music in the pickup bar does not fit in that length.");
+    const int bars = out->barCount() - e.score().barCount();
+    e.doc.score = std::move(*out);
+    moveCursor(e, {0, 0});
+    if (*length == Fraction(0))
+        return {true, bars < 0 ? "Removed the pickup bar." : "The pickup bar is a whole bar now, because it has music."};
+    return {true, exists ? "Changed the length of the pickup bar." : "Added a pickup bar at the start."};
+}
+
 // Over the selected notes of each voice, or from the current note to the next one.
 Result markSlur(Editor& e, const Args&)
 {
@@ -1044,7 +1285,7 @@ Result clearMarks(Editor& e, const Args&)
         }
     }
     e.doc.score = std::move(out);
-    return {true, "Removed the dynamics, slurs and articulations."};
+    return {true, "Removed the dynamics, slurs, articulations and ornaments."};
 }
 
 Result setLyrics(Editor& e, const Args& args)
@@ -1102,11 +1343,11 @@ Result setTempo(Editor& e, const Args& args)
             return Result::fail("Type a tempo, such as 120 or Allegro 120.");
         info.tempo = 0;
         info.tempoText.clear();
-        return {true, "Removed the tempo of bar " + std::to_string(bar + 1) + "."};
+        return {true, "Removed the tempo of " + e.score().barName(bar) + "."};
     }
     info.tempo = number ? *number : e.score().tempoAt(bar);
     info.tempoText = text;
-    return {true, "The tempo starts at bar " + std::to_string(bar + 1) + "."};
+    return {true, "The tempo starts at " + e.score().barName(bar) + "."};
 }
 
 Result toggleRehearsalMark(Editor& e, const Args&)
@@ -1424,6 +1665,20 @@ CommandRegistry::CommandRegistry()
         {"time.set", "Time signature", K::Edit, setTime, false, P::Time, "time"},
 
         {"mark.articulation", "Articulation", K::Edit, markArticulation, false, P::None, "", noNoteInRange},
+        {"mark.ornament", "Ornament", K::Edit, markOrnament, false, P::None, "", noNoteInRange},
+        {"grace.set", "Grace notes", K::Edit, setGraces, false, P::Graces, "text", noNote},
+        {"grace.slash", "Slash through grace notes", K::Edit, toggleSlash, false, P::None, "", noNoteInRange},
+        {"clef.set", "Clef", K::Edit, setClef},
+        {"repeat.start", "Start of a repeat", K::Edit, toggleRepeatStart, false, P::None, "", noPlace},
+        {"repeat.end", "End of a repeat", K::Edit, toggleRepeatEnd, false, P::None, "", noPlace},
+        {"repeat.around", "Repeat signs around the selection", K::Edit, repeatAround, false, P::None, "", noPlace},
+        {"repeat.times", "How often a repeat is played", K::Edit, setTimes, false, P::Times, "times",
+         [](const Editor& e) { return std::string(repeatEndFrom(e) < 0 ? "There is no end of a repeat from here on." : ""); }},
+        {"ending.set", "Ending", K::Edit, setEnding, false, P::None, "", noPlace},
+        {"ending.ask", "Ending", K::Edit, setEnding, false, P::Ending, "text", noPlace},
+        {"sign.toggle", "Segno, coda or fine", K::Edit, toggleSign, false, P::None, "", noPlace},
+        {"jump.toggle", "D.C. or D.S.", K::Edit, toggleJump, false, P::None, "", noPlace},
+        {"pickup.set", "Pickup bar", K::Edit, setPickup, false, P::Pickup, "length"},
         {"mark.slur", "Slur", K::Edit, markSlur, false, P::None, "", noNoteInRange},
         {"mark.dynamic", "Dynamic", K::Edit, markDynamic, false, P::None, "", noPlace},
         {"mark.hairpin", "Crescendo or diminuendo", K::Edit, markHairpin, false, P::None, "", noPlace},
@@ -1455,6 +1710,13 @@ CommandRegistry::CommandRegistry()
         {"file.saveAs", "Save as", K::App, fileCommand(&FileActions::saveAs)},
         {"file.export", "Export as MusicXML", K::App, fileCommand(&FileActions::exportMusicXml)},
         {"file.print", "Print and PDF", K::App, fileCommand(&FileActions::print)},
+        {"file.close", "Close the score", K::App, fileCommand(&FileActions::closeScore)},
+        {"file.turn", "Next open score", K::App, [](Editor& e, const Args& args) {
+             if (!e.files)
+                 return Result::fail("Files are not available.");
+             e.files->turnScore(args.number("by").value_or(1));
+             return Result{};
+         }},
         {"app.palette", "Search all commands", K::App, windowCommand(&WindowActions::showPalette)},
         {"app.keys", "Change keys", K::App, windowCommand(&WindowActions::showKeys)},
         {"app.cheatSheet", "Cheat sheet", K::App, windowCommand(&WindowActions::showCheatSheet)},
@@ -1559,12 +1821,23 @@ std::string promptStart(const Editor& editor, PromptKind kind)
         return score.title;
     if (kind == PromptKind::Composer)
         return score.composer;
-    if (at.bar >= score.barCount())
+    if (at.bar >= score.barCount() && kind != PromptKind::Pickup)
         return {};
     if (kind == PromptKind::Lyrics)
         return lyricsFrom(score, editor.doc.staff, editor.doc.voice, at);
     if (kind == PromptKind::Chords)
         return chordAt(score, editor.doc.staff, at);
+    if (kind == PromptKind::Graces)
+        return gracesAt(score, editor.doc.staff, editor.doc.voice, at);
+    if (kind == PromptKind::Ending)
+        return endingsText(score.barInfo[firstBar(editor)].endings);
+    if (kind == PromptKind::Times && repeatEndFrom(editor) >= 0)
+        return std::to_string(score.barInfo[repeatEndFrom(editor)].repeatEnd);
+    if (const BarInfo& first = score.barInfo[0]; kind == PromptKind::Pickup && first.pickup) {
+        const Fraction beats = first.length() * Fraction(first.beatUnit);
+        const Fraction length = first.length();
+        return beats.den() == 1 ? std::to_string(beats.num()) : std::to_string(length.num()) + "/" + std::to_string(length.den());
+    }
     if (kind == PromptKind::Tempo && score.barInfo[at.bar].tempo > 0) {
         const BarInfo& info = score.barInfo[at.bar];
         return (info.tempoText.empty() ? "" : info.tempoText + " ") + std::to_string(std::lround(info.tempo));

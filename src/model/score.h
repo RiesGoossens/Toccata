@@ -41,7 +41,19 @@ struct Note {
     const Pitch& pitch() const { return std::get<Pitch>(content); }
 };
 
-enum Articulation : unsigned { Staccato = 1, Tenuto = 2, Accent = 4, Marcato = 8, Fermata = 16 };
+enum Articulation : unsigned {
+    Staccato = 1, Tenuto = 2, Accent = 4, Marcato = 8, Fermata = 16,
+    // Ornaments. A mordent goes down and has a stroke through it; a short trill goes up.
+    Trill = 32, Turn = 64, InvertedTurn = 128, Mordent = 256, ShortTrill = 512
+};
+constexpr unsigned ornaments = Trill | Turn | InvertedTurn | Mordent | ShortTrill; // a note has one at most
+
+// A small note or chord before a note. It takes no time of its own in the bar.
+struct Grace {
+    std::vector<Note> notes; // sorted from low to high
+    NoteValue value = NoteValue::Eighth;
+    bool slash = false; // played as short as possible
+};
 
 // A note, chord or rest.
 struct Event {
@@ -57,6 +69,7 @@ struct Event {
     bool slurEnd = false;
     // One syllable. "glo-" goes on in the next one; "_" holds the last one for this note too.
     std::string lyric = {};
+    std::vector<Grace> graces = {}; // before it, in order
 
     bool isRest() const { return notes.empty(); }
     Fraction length() const { return triplet ? duration.length() * Fraction(2, 3) : duration.length(); }
@@ -79,13 +92,28 @@ struct Mark {
     friend bool operator==(const Mark&, const Mark&) = default;
 };
 
+enum class Clef { Treble, Treble8Below, Alto, Tenor, Bass };
+
+// From here on, the staff has another clef.
+struct ClefChange {
+    Fraction at;
+    Clef clef = Clef::Treble;
+
+    friend bool operator==(const ClefChange&, const ClefChange&) = default;
+};
+
 // One bar of one staff.
 struct Bar {
     std::vector<Voice> voices{Voice{}}; // up to four; the last one has events unless it is the only one
     std::vector<Mark> marks = {};       // by place
+    std::vector<ClefChange> clefs = {}; // by place
 };
 
 constexpr int maxVoices = 4;
+
+// Signs that send the player somewhere else. Segno and Coda stand at the start of a bar, the others at its end.
+enum Sign : unsigned { Segno = 1, Coda = 2, ToCoda = 4, Fine = 8 };
+enum class Jump { None, DaCapo, DaCapoAlFine, DaCapoAlCoda, DalSegno, DalSegnoAlFine, DalSegnoAlCoda };
 
 // What all staves share for one bar.
 struct BarInfo {
@@ -95,8 +123,18 @@ struct BarInfo {
     double tempo = 0;   // quarters per minute from here on; 0 for no change. Bar 1 always has one.
     std::string tempoText = {}; // "Allegro"
     bool rehearsal = false;     // has a rehearsal mark; its letter follows from the order
+    Fraction shorter = 0;       // its length if that is less than the time signature says; otherwise 0
+    bool pickup = false;        // a shorter bar that starts late: it has no number and its beats count to its end
+    bool repeatStart = false;
+    int repeatEnd = 0;          // how often the music before this bar's end is played; 0 for no sign
+    unsigned endings = 0;       // bit 0 for the first ending. Bars next to each other with the same ones share a bracket.
+    unsigned signs = 0;         // Sign
+    Jump jump = Jump::None;     // after this bar
 
-    Fraction length() const { return {beats, beatUnit}; }
+    Fraction length() const { return shorter > Fraction(0) ? shorter : fullLength(); }
+    Fraction fullLength() const { return {beats, beatUnit}; }
+    // Only the time and key signature, as for a bar that is added next to this one.
+    BarInfo plain() const { return {beats, beatUnit, fifths}; }
     bool isValid() const;
     bool sameTime(const BarInfo& o) const { return beats == o.beats && beatUnit == o.beatUnit; }
     // Where the beats start, for beams and for splitting notes: 0, 3/8 in 6/8.
@@ -104,8 +142,6 @@ struct BarInfo {
 
     friend bool operator==(const BarInfo&, const BarInfo&) = default;
 };
-
-enum class Clef { Treble, Treble8Below, Alto, Bass };
 
 // The written staff position (see Pitch::diatonic) of the middle line.
 int middleLine(Clef clef);
@@ -137,6 +173,8 @@ struct Staff {
 
 using StaffPtr = std::shared_ptr<const Staff>;
 
+struct Moment;
+
 struct Score {
     std::string title;
     std::string composer;
@@ -162,6 +200,17 @@ struct Score {
     double tempoAt(int bar) const;
     // "A", "B", ... "Z", "AA". Empty if the bar has no rehearsal mark.
     std::string rehearsalMark(int bar) const;
+    // As musicians count: a pickup bar at the start is 0, and one further on belongs to the bar before it.
+    int barNumber(int bar) const;
+    std::optional<int> barWithNumber(int number) const;
+    std::string barName(int bar) const; // "bar 3" or "the pickup bar"
+
+    // The clef that a note at a moment has, and the clef just before that.
+    Clef clefAt(int staff, const Moment& at) const;
+    Clef clefBefore(int staff, const Moment& at) const;
+    // The staff position of the middle line there, in terms of written() pitches.
+    int middleLineAt(int staff, const Moment& at) const;
+    int middleLineWith(int staff, Clef clef) const;
 
 private:
     struct Interval {
@@ -218,7 +267,7 @@ Fraction distance(const Score& score, Moment from, Moment to);
 
 // Musical content of one staff as text, for tests and debugging:
 // "C5/4 D5/4 r/2 | [C4 E4]/1 | -", where "-" is a whole-bar rest and "~" a tie.
-// Notes in braces are a triplet, and parentheses are slurs.
+// Notes in braces are a triplet, parentheses are slurs, and <D5 E5> are grace notes.
 std::string describeStaff(const Score& score, int staff, int voice = 0);
 
 } // namespace toccata

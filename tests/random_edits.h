@@ -3,6 +3,7 @@
 #include "model/instruments.h"
 #include "model/notation.h"
 
+#include <array>
 #include <random>
 
 namespace toccata {
@@ -24,7 +25,7 @@ public:
         const Moment at = place();
         const Fraction length = lengths();
         const Moment end = advance(score, at, length);
-        switch (pick(22)) {
+        switch (pick(29)) {
         case 0: {
             const Range range = wholeTriplets(score, {staff, at, end, pick(3 - staff), only});
             const int to = pick(3);
@@ -83,7 +84,7 @@ public:
             break;
         }
         case 11: {
-            const unsigned articulations = unsigned(pick(32));
+            const unsigned articulations = unsigned(pick(32)) | (pick(3) ? 0u : 32u << pick(5));
             score = mapNotes(score, {staff, at, end, 0, only}, [&](Event& e, int, Moment) { e.articulations = articulations; });
             break;
         }
@@ -105,6 +106,28 @@ public:
             if (auto written = writeNote(score, staff, voice, at, {NoteValue(pick(6)), 0}, true, {{{pick(7), 0, 5}}}))
                 score = std::move(written->score);
             break;
+        case 18: {
+            const Moment start = startAt(staff, voice, at);
+            if (const auto graces = gracesFromText(score, staff, voice, start, pick(4) ? pick(2) ? "D" : "F# E+G Bb" : ""))
+                score = withGraces(score, staff, voice, start, *graces);
+            break;
+        }
+        case 19:
+            score = withClef(score, staff, at, pick(2) ? std::optional(end) : std::nullopt, pick(5) ? std::optional(std::array{Clef::Treble, Clef::Alto, Clef::Tenor, Clef::Bass}[size_t(pick(4))]) : std::nullopt);
+            break;
+        case 20:
+            if (auto changed = withPickup(score, Fraction(pick(20), 16)))
+                score = std::move(*changed);
+            break;
+        case 21: {
+            BarInfo& info = score.barInfo[size_t(at.bar)];
+            info.repeatStart = pick(2);
+            info.repeatEnd = pick(2) ? 2 + pick(3) : 0;
+            info.endings = unsigned(pick(2) ? pick(8) : 0);
+            info.signs = unsigned(pick(3) ? 0 : pick(16));
+            info.jump = Jump(pick(3) ? 0 : pick(7));
+            break;
+        }
         default: {
             std::vector<NewNote> notes;
             if (pick(4))

@@ -119,9 +119,14 @@ std::vector<Action> makeActions()
     add("any", "mark.articulation", {{"kind", "accent"}}, "Accent", "Accent", "articulation markings");
     add("any", "mark.articulation", {{"kind", "marcato"}}, "Marcato", "Marcato", "strong accent articulation markings");
     add("any", "mark.articulation", {{"kind", "fermata"}}, "Fermata", "Fermata", "pause hold articulation markings");
+    for (const Value& v : {Value{"trill", "Trill", "Trill", ""}, {"turn", "Turn", "Turn", "gruppetto"}, {"invertedTurn", "Inverted turn", "Inverted turn", "gruppetto"},
+                           {"mordent", "Mordent", "Mordent", "lower"}, {"shortTrill", "Short trill", "Short trill", "pralltriller inverted upper mordent"}})
+        add("any", "mark.ornament", {{"kind", v.id}}, v.title, v.hint, v.words + std::string(" ornament markings"));
+    add("any", "grace.set", {}, "Grace notes before this note", "Grace notes", "acciaccatura appoggiatura small ornament");
+    add("any", "grace.slash", {}, "Slash through grace notes on or off", "Slash", "acciaccatura appoggiatura short long");
     add("any", "mark.slur", {}, "Slur over the selection, or to the next note", "Slur", "legato phrase markings");
     add("any", "rehearsal.toggle", {}, "Rehearsal mark on or off", "Rehearsal mark", "letter section markings");
-    add("any", "mark.clear", {}, "Remove dynamics, slurs and articulations", "Remove", "clear delete markings");
+    add("any", "mark.clear", {}, "Remove dynamics, slurs, articulations and ornaments", "Remove", "clear delete markings");
     add("any", "lyrics.set", {}, "Lyrics", "Lyrics", "words text syllables sing");
     add("any", "chords.set", {}, "Chord symbols", "", "harmony changes Am7");
     add("any", "tempo.set", {}, "Tempo", "", "speed bpm metronome allegro");
@@ -178,6 +183,33 @@ std::vector<Action> makeActions()
     add("any", "view.paper", {}, "White or dark score paper", "", "theme colours colors background");
     add("any", "view.contrast", {}, "High contrast on or off", "", "dark colours colors accessibility");
     add("any", "app.menu", {}, "Open the menu bar", "", "file edit view add format tools help");
+
+    // Repeats, clefs and the pickup bar
+    add("any", "repeat.start", {}, "Start a repeat at this bar", "Start repeat", "repeat sign barline");
+    add("any", "repeat.end", {}, "End a repeat after this bar", "End repeat", "repeat sign barline");
+    add("any", "repeat.around", {}, "Repeat signs around the selection", "Both repeats", "repeat sign barline start end");
+    add("any", "repeat.times", {}, "How often a repeat is played", "Times", "repeat count 3x");
+    for (const char* number : {"1", "2", "3"})
+        add("any", "ending.set", {{"text", number}}, std::string("Ending ") + number, std::string("Ending ") + number, "volta repeat bracket first second third");
+    add("any", "ending.ask", {}, "Another ending, or no ending", "Other ending", "volta repeat bracket 1, 2 remove");
+    add("any", "sign.toggle", {{"sign", "segno"}}, "Segno", "Segno", "sign jump D.S. repeat");
+    add("any", "sign.toggle", {{"sign", "coda"}}, "Coda", "Coda", "sign jump repeat");
+    add("any", "sign.toggle", {{"sign", "toCoda"}}, "To Coda", "To Coda", "sign jump repeat");
+    add("any", "sign.toggle", {{"sign", "fine"}}, "Fine", "Fine", "sign end repeat");
+    for (const auto& [text, hint] : {std::pair("D.C.", ""), {"D.C. al Fine", "D.C. al Fine"}, {"D.C. al Coda", "D.C. al Coda"}, {"D.S.", ""},
+                                     {"D.S. al Fine", "D.S. al Fine"}, {"D.S. al Coda", "D.S. al Coda"}})
+        add("any", "jump.toggle", {{"text", text}}, text, hint, text[2] == 'C' ? "da capo jump repeat dc" : "dal segno jump repeat ds");
+    add("any", "clef.set", {{"clef", "treble"}}, "Treble clef from here on", "Treble clef", "g clef change violin");
+    add("any", "clef.set", {{"clef", "bass"}}, "Bass clef from here on", "Bass clef", "f clef change");
+    add("any", "clef.set", {{"clef", "alto"}}, "Alto clef from here on", "Alto clef", "c clef change viola");
+    add("any", "clef.set", {{"clef", "tenor"}}, "Tenor clef from here on", "Tenor clef", "c clef change cello");
+    add("any", "clef.set", {{"clef", ""}}, "Remove the clef change", "No clef change", "clefs delete");
+    add("any", "pickup.set", {}, "Pickup bar", "Pickup bar", "upbeat anacrusis incomplete measure start");
+
+    // Several scores
+    add("any", "file.close", {}, "Close the score", "", "file tab");
+    add("any", "file.turn", {{"by", "1"}}, "Next open score", "", "tab switch file");
+    add("any", "file.turn", {{"by", "-1"}}, "Previous open score", "", "tab switch file");
 
     // After an action that needs to know how much music
     add("target", "target", {{"value", "note"}}, "Notes", "Notes");

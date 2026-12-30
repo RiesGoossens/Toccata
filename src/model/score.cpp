@@ -35,6 +35,8 @@ int middleLine(Clef clef)
     switch (clef) {
     case Clef::Alto:
         return Pitch{0, 0, 4}.diatonic(); // C4
+    case Clef::Tenor:
+        return Pitch{5, 0, 3}.diatonic(); // A3
     case Clef::Bass:
         return Pitch{1, 0, 3}.diatonic(); // D3
     case Clef::Treble:
@@ -127,7 +129,7 @@ std::optional<BarInfo> timeFromText(const std::string& text)
 
 bool BarInfo::isValid() const
 {
-    return beats >= 1 && beats <= 32 && fifths >= -7 && fifths <= 7
+    return beats >= 1 && beats <= 32 && fifths >= -7 && fifths <= 7 && shorter >= Fraction(0) && shorter < fullLength()
         && (beatUnit == 1 || beatUnit == 2 || beatUnit == 4 || beatUnit == 8 || beatUnit == 16);
 }
 
@@ -150,10 +152,15 @@ std::vector<Fraction> BarInfo::beatStarts() const
         }
     }
     std::vector<Fraction> starts;
+    const Fraction missing = pickup ? fullLength() - length() : Fraction(0);
     int at = 0;
     for (int size : groups) {
-        starts.push_back({at, unit});
+        const Fraction start = Fraction(at, unit) - missing;
         at += size;
+        if (start < Fraction(0) && Fraction(at, unit) > missing)
+            starts.push_back(0); // the rest of a beat
+        else if (start >= Fraction(0) && start < length())
+            starts.push_back(start);
     }
     return starts;
 }
@@ -209,6 +216,63 @@ std::string Score::rehearsalMark(int bar) const
     const auto before = std::count_if(barInfo.begin(), barInfo.begin() + bar, [](const BarInfo& i) { return i.rehearsal; });
     return std::string(size_t(before / 26 + 1), char('A' + before % 26));
 }
+
+int Score::barNumber(int bar) const
+{
+    const auto end = barInfo.begin() + std::min(bar + 1, barCount());
+    return int(std::count_if(barInfo.begin(), end, [](const BarInfo& i) { return !i.pickup; }));
+}
+
+std::optional<int> Score::barWithNumber(int number) const
+{
+    int now = 0;
+    for (int bar = 0; bar < barCount(); ++bar) {
+        now += !barInfo[bar].pickup;
+        if (now == number)
+            return bar;
+    }
+    return std::nullopt;
+}
+
+std::string Score::barName(int bar) const
+{
+    const int number = barNumber(bar);
+    return number == 0 ? "the pickup bar" : "bar " + std::to_string(number);
+}
+
+Clef Score::clefAt(int staff, const Moment& at) const
+{
+    for (int bar = std::min(at.bar, barCount() - 1); bar >= 0; --bar) {
+        const std::vector<ClefChange>& clefs = this->bar(staff, bar).clefs;
+        for (size_t i = clefs.size(); i-- > 0;) {
+            if (Moment{bar, clefs[i].at} <= at)
+                return clefs[i].clef;
+        }
+    }
+    return staves[staff]->instrument.clef;
+}
+
+Clef Score::clefBefore(int staff, const Moment& at) const
+{
+    for (int bar = std::min(at.bar, barCount() - 1); bar >= 0; --bar) {
+        const std::vector<ClefChange>& clefs = this->bar(staff, bar).clefs;
+        for (size_t i = clefs.size(); i-- > 0;) {
+            if (Moment{bar, clefs[i].at} < at)
+                return clefs[i].clef;
+        }
+    }
+    return staves[staff]->instrument.clef;
+}
+
+int Score::middleLineWith(int staff, Clef clef) const
+{
+    // The instrument's own clef decides whether written pitches are an octave above the sound because
+    // of the 8 below the clef. Under another clef that octave is not on the page, and the reverse.
+    const auto octave = [](Clef c) { return c == Clef::Treble8Below ? 7 : 0; };
+    return middleLine(clef) + octave(staves[staff]->instrument.clef) - octave(clef);
+}
+
+int Score::middleLineAt(int staff, const Moment& at) const { return middleLineWith(staff, clefAt(staff, at)); }
 
 std::string Score::staffName(int staff) const
 {
@@ -342,6 +406,15 @@ std::string describeStaff(const Score& score, int staff, int voice)
             if (event.triplet && event.triplet != triplet)
                 out += "{";
             triplet = event.triplet;
+            if (!event.graces.empty()) {
+                out += "<";
+                for (size_t g = 0; g < event.graces.size(); ++g) {
+                    out += g ? " " : "";
+                    for (size_t i = 0; i < event.graces[g].notes.size(); ++i)
+                        out += (i ? "+" : "") + event.graces[g].notes[i].pitch().name();
+                }
+                out += ">";
+            }
             if (event.slurStart)
                 out += "(";
             if (event.isRest())
