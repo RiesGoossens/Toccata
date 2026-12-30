@@ -9,7 +9,8 @@
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | Done, version 0.5.0 |
 | 6 | **Interface redesign** (below) | Done, version 0.6.0 |
 | 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
-| 1.0 | **Installer and releases** (below) | Not started. Comes after milestone 7 |
+| 8 | **Polish before 1.0:** a clean bottom line, keys on the buttons, new icons, a switch for Edit and Write | Done, version 0.8.0 |
+| 1.0 | **Installer and releases** (below) | Not started. Comes after milestone 8 |
 | Later | **Later list:** linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
@@ -27,7 +28,7 @@ Each milestone starts only after your go-ahead.
 
 # Version 1.0: installer and releases
 
-This comes after milestone 7.
+This comes after milestone 8.
 
 - **`Toccata-1.0.0-Setup.exe`**, made with Inno Setup: free, and already on GitHub's Windows machines. It packs the same folder as the zip.
 - Installs for the current user, so no administrator password is needed. Start menu entry, optional desktop icon, uninstaller.
@@ -38,6 +39,16 @@ This comes after milestone 7.
 - **What's new in the app:** shown once, the first time you open the app after an update, with every version since the one you had. Not after a first install. It closes with `Esc`, a screen reader reads it, and `Ctrl+K` opens it again.
 - **Check in the build:** install silently, start the app, install over it, uninstall, and confirm that settings are still there.
 - **Windows warning:** an unsigned installer shows "unknown publisher". SignPath offers free signing to open-source projects that qualify, so look into that first. Paid certificates are the alternative.
+
+# Milestone 8: polish before 1.0
+
+You asked for this on 30 December 2026, after trying 0.7.0.
+
+- **Only feedback at the bottom:** what your keys did, what you will write and where you are.
+- **Keys are where the buttons are**, at the top. This replaces "the full set of key hints stays" in milestone 6. Moving through the score with the letter keys is in `F1` only.
+- **A card with the next keys** appears a quarter of a second after a key that waits for another one. It goes to the top of the score, or to the bottom if it would cover the cursor.
+- **Edit and Write** are one switch. If the window is too low for the note toolbar, the bottom line names the mode.
+- **Icons** come from Lucide, under a free licence. Nothing comes from MuseScore's code or pictures.
 
 # Milestone 7: several scores and more notation
 

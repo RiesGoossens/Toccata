@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 0.7.0 LANGUAGES C CXX)
+project(Toccata VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,6 +79,7 @@ qt_add_resources(toccata_app resources
         src/app/qml/AppMenu.qml src/app/qml/MenuEntry.qml src/app/qml/BarButton.qml src/app/qml/BarLine.qml src/app/qml/BarEdge.qml
         src/app/qml/TitleBar.qml src/app/qml/DialogWindow.qml src/app/qml/QuestionBox.qml src/app/qml/PreferencesPage.qml
         src/app/qml/CaptureBox.qml src/app/qml/DialogButtons.qml src/app/qml/ScoreTabs.qml
+        src/app/qml/ModeSwitch.qml src/app/qml/KeyGuide.qml src/app/qml/ToolRow.qml
         resources/logo/toccata.png
         resources/fonts/Bravura.otf
         resources/keymaps/default.json resources/keymaps/musescore.json resources/keymaps/sibelius.json

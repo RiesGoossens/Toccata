@@ -41,6 +41,7 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(int selectedVoice READ selectedVoice NOTIFY changed)
     Q_PROPERTY(QString inputText READ inputText NOTIFY changed)
     Q_PROPERTY(QString pendingText READ pendingText NOTIFY changed)
+    Q_PROPERTY(QString pendingTitle READ pendingTitle NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY changed)
     Q_PROPERTY(QString positionText READ positionText NOTIFY changed)
@@ -61,6 +62,7 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QVariantList zoomMenu READ zoomMenu CONSTANT)
     Q_PROPERTY(QVariantMap bar READ bar NOTIFY changed)
     Q_PROPERTY(QVariantList noteBar READ noteBar NOTIFY changed)
+    Q_PROPERTY(QVariantList groupBar READ groupBar NOTIFY changed) // groups of commands behind a key, such as Markings
     Q_PROPERTY(QVariantList startKeys READ startKeys NOTIFY changed)
     Q_PROPERTY(QVariantList preferences READ preferences NOTIFY changed)
     Q_PROPERTY(QQuickWindow* front READ front WRITE setFront NOTIFY frontChanged) // told by the window
@@ -108,6 +110,7 @@ public:
     int selectedVoice() const;
     QString inputText() const;
     QString pendingText() const { return QString::fromStdString(m_input.pendingText()); }
+    QString pendingTitle() const { return QString::fromStdString(m_input.pendingTitle()); }
     QString message() const;
     bool messageIsError() const { return m_notice.isEmpty() ? m_input.messageIsError() : m_noticeIsError; }
     QString positionText() const { return QString::fromStdString(m_editor.describePosition()); }
@@ -151,6 +154,7 @@ public:
     // reason, on}, and for notes also {symbol, text, line}: `line` starts a new group.
     QVariantMap bar() const;
     QVariantList noteBar() const;
+    QVariantList groupBar() const;
     // What else the start screen can do, as {action, title, keys}.
     QVariantList startKeys() const;
 

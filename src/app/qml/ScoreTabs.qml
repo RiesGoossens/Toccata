@@ -121,12 +121,12 @@ Rectangle {
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Close %1").arg(tab.entry.name ?? "")
                         Accessible.onPressAction: strip.app.closeTab(tab.entry.id)
-                        Text {
+                        ToolIcon {
                             anchors.centerIn: parent
-                            text: "×"
+                            width: Theme.px(14)
+                            height: width
+                            name: "close"
                             color: tab.shown || close.hovered ? Theme.ink : Theme.quiet
-                            font.pixelSize: Theme.px(15)
-                            Accessible.ignored: true
                         }
                         MouseArea {
                             id: closeMouse
@@ -154,7 +154,9 @@ Rectangle {
         implicitHeight: Theme.px(26)
         implicitWidth: Theme.px(30)
         app: strip.app
-        text: "+"
+        icon: "add"
+        iconSize: 16
+        captioned: false
         entry: strip.app.bar.file_new
     }
     MouseArea { // the wheel moves along the tabs

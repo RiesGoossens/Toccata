@@ -19,7 +19,7 @@ Rectangle {
         search.forceActiveFocus()
     }
     function scroll(by) {
-        sheet.contentY = Math.max(0, Math.min(sheet.contentHeight - sheet.height, sheet.contentY + by))
+        sheet.contentY = Math.round(Math.max(0, Math.min(sheet.contentHeight - sheet.height, sheet.contentY + by))) // keeps the text sharp
     }
 
     color: Theme.window

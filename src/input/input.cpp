@@ -39,6 +39,16 @@ std::string InputEngine::pendingText() const
     return m_count.empty() ? m_actionKeys : m_actionKeys + " " + m_count;
 }
 
+std::string InputEngine::pendingTitle() const
+{
+    if (!m_sequence.empty())
+        return m_keymap.sequenceLabel(m_sequence);
+    if (pendingText().empty())
+        return {};
+    const Binding* binding = m_keymap.find(modeName(), m_actionKeys);
+    return binding ? binding->what().title : "";
+}
+
 void InputEngine::setKeymap(KeyMap keymap)
 {
     reset();

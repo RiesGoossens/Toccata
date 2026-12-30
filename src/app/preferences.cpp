@@ -33,6 +33,7 @@ QVariantList Controller::preferences() const
         setting("size", look, tr("Size of the interface"), tr("Text and buttons; the score has its own zoom"), percents, size),
         setting("keymap", keys, tr("Key map"), m_keys.hasChanges() ? tr("With your own changes") : QString(), m_keys.presets(), m_keys.preset()),
         setting("keypad", keys, tr("Keypad"), tr("A small window with what the number pad does"), offOn, m_view.keypad()),
+        setting("buttonKeys", keys, tr("Keys on the toolbars"), tr("The key for each button, below it"), offOn, m_view.buttonKeys()),
     };
 }
 
@@ -55,6 +56,8 @@ void Controller::changePreference(const QString& id, int option)
         m_keys.choosePreset(option);
     else if (id == QLatin1String("keypad") && m_view.keypad() != (option == 1))
         toggleKeypad();
+    else if (id == QLatin1String("buttonKeys"))
+        m_view.setButtonKeys(option == 1);
     update();
 }
 

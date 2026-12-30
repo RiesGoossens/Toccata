@@ -5,35 +5,38 @@ import Toccata
 Rectangle {
     id: cap
 
-    property alias text: label.text
+    property string text
     property bool clickable: false
     property bool current: false
     signal clicked
 
-    implicitWidth: Math.max(label.implicitWidth + Theme.px(12), implicitHeight)
-    implicitHeight: label.implicitHeight + Theme.px(5)
-    radius: Theme.px(4)
-    color: current ? Theme.accent : Theme.capEdge
+    // Even numbers, so that the middle is on a whole pixel.
+    implicitHeight: 2 * Math.round(Theme.px(20) / 2)
+    implicitWidth: Math.max(implicitHeight, 2 * Math.ceil((label.implicitWidth + Theme.px(11)) / 2))
+    radius: Theme.px(6)
+    color: current || (mouse.containsMouse && clickable) ? Theme.chosen : Theme.cap
+    border.color: current ? Theme.accent : Theme.capEdge
+    border.width: current ? 2 : 1
 
     Accessible.ignored: !clickable
     Accessible.role: Accessible.Button
-    Accessible.name: label.text
+    Accessible.name: text
     Accessible.onPressAction: cap.clicked()
 
-    // The top of the key, a little higher than its front.
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: cap.current ? 2 : 1
-        anchors.bottomMargin: cap.current ? 2 : Theme.px(2)
-        radius: cap.radius - 1
-        color: cap.current || (mouse.containsMouse && cap.clickable) ? Theme.chosen : Theme.cap
-    }
+    FontMetrics { id: metrics; font: label.font }
     Text {
         id: label
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: -0.5
+        // A line of text has more room above its letters than below them. Centres the letters
+        // themselves: a capital, or the sign alone if that is all there is. A dot stays low.
+        readonly property rect ink: {
+            metrics.font // follows the size
+            return metrics.tightBoundingRect(/^[^A-Za-z0-9.,]$/.test(cap.text) ? cap.text : "H")
+        }
+        x: (cap.width - implicitWidth) / 2
+        y: Math.round(cap.height / 2 - ink.height / 2 - ink.y - baselineOffset)
+        text: cap.text
         color: Theme.ink
-        font.pixelSize: Theme.px(12)
+        font.pixelSize: Theme.px(11)
         font.weight: Font.DemiBold
         Accessible.ignored: true
     }

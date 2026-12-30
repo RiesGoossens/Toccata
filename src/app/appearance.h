@@ -16,6 +16,7 @@ class Appearance : public QObject {
     Q_PROPERTY(bool dark READ dark NOTIFY changed)
     Q_PROPERTY(bool darkPaper READ darkPaper NOTIFY changed)
     Q_PROPERTY(bool keypad READ keypad NOTIFY changed)
+    Q_PROPERTY(bool buttonKeys READ buttonKeys NOTIFY changed)
 
 public:
     enum Theme { System, Light, Dark };
@@ -32,6 +33,7 @@ public:
     bool darkPaper() const { return dark() && !m_whitePaper; }
     bool whitePaper() const { return m_whitePaper; }
     bool keypad() const { return m_keypad; }
+    bool buttonKeys() const { return m_buttonKeys; } // whether the toolbars show the key of each button
     static std::span<const int> sizes(); // what the size can be, in percent
 
     // One step larger or smaller, or back to normal with 0. Return the new percentage.
@@ -42,6 +44,7 @@ public:
     void setTheme(Theme theme);
     void setWhitePaper(bool white);
     void setKeypad(bool open);
+    void setButtonKeys(bool shown);
     // Where the Keypad was left, on the whole desktop. Nothing if it was never moved.
     std::optional<QPoint> keypadPlace() const { return m_keypadPlace; }
     void setKeypadPlace(QPoint place);
@@ -60,6 +63,7 @@ private:
     Theme m_theme = System;
     bool m_whitePaper = true;
     bool m_keypad = false;
+    bool m_buttonKeys = true;
     std::optional<QPoint> m_keypadPlace;
 };
 

@@ -134,7 +134,7 @@ Window {
                 y: modelData.row * (pad.cell + pad.gap)
                 width: modelData.columns * (pad.cell + pad.gap) - pad.gap
                 height: modelData.rows * (pad.cell + pad.gap) - pad.gap
-                radius: Theme.px(5)
+                radius: Theme.px(8)
                 color: modelData.on && pad.app.writing ? Theme.chosenWrite : modelData.on || (mouse.containsMouse && modelData.title) ? Theme.chosen : Theme.cap
                 border.color: modelData.on ? (pad.app.writing ? Theme.writeLine : Theme.accent) : Theme.capEdge
                 border.width: modelData.on ? 2 : 1
