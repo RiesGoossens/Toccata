@@ -42,8 +42,22 @@ jobs:
       # the floating Keypad, which must not take the keyboard from the score.
       - run: New-Item -ItemType Directory pictures | Out-Null
         shell: pwsh
-      - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign]" --durations yes
-        timeout-minutes: 4 # a window that waits for a mouse or a key would wait forever
+      - name: Tests on the real display
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $run = Start-Process pixi -ArgumentList 'run','--skip-deps','build/toccata_e2e.exe','"[exchange],[redesign]"','--durations','yes' -NoNewWindow -PassThru
+          $null = $run.Handle
+          if (-not $run.WaitForExit(100000)) {
+            Get-ChildItem pictures | Sort-Object LastWriteTime | ForEach-Object { "$($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Name)" }
+            $stuck = Get-Process toccata_e2e
+            "CPU seconds: $($stuck.CPU), window: $($stuck.MainWindowTitle)"
+            $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+            if (Test-Path $cdb) { foreach ($i in 1..3) { & $cdb -p $stuck.Id -y (Resolve-Path build) -c "~0k 60;qd" | Select-Object -Last 70; Start-Sleep 1 } } else { "no cdb" }
+            $stuck.Kill()
+            throw "The tests got stuck."
+          }
+          exit $run.ExitCode
         env:
           QT_QPA_PLATFORM: windows
           TOCCATA_AUDIO: "null"
