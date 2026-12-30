@@ -40,10 +40,21 @@ jobs:
       - run: pixi run test
       # Again with the real display and fonts: printing through "Microsoft Print to PDF", and the menus and
       # the floating Keypad, which must not take the keyboard from the score.
+      - run: New-Item -ItemType Directory pictures | Out-Null
+        shell: pwsh
       - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign]"
         env:
           QT_QPA_PLATFORM: windows
           TOCCATA_AUDIO: "null"
+          TOCCATA_SCREENSHOTS: ${{ github.workspace }}/pictures
+      # How it looks on Windows, for whoever reviews the change.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pictures-Windows
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
       - run: pixi run package
       - name: Read the version
         id: version

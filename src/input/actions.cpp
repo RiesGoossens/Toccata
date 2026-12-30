@@ -161,7 +161,8 @@ std::vector<Action> makeActions()
     add("any", "note.move", {{"steps", "7"}}, "Octave up", "", "higher");
     add("any", "note.move", {{"steps", "-7"}}, "Octave down", "", "lower");
     add("any", "app.cheatSheet", {}, "Cheat sheet of all keys", "All keys", "help shortcuts print");
-    add("any", "app.keys", {}, "Change keys", "", "shortcuts bindings settings rebind presets musescore sibelius");
+    add("any", "app.keys", {}, "Change keys", "", "shortcuts bindings rebind presets musescore sibelius");
+    add("any", "app.preferences", {}, "Preferences", "", "settings options theme paper size contrast keys keypad");
     add("any", "app.keypad", {}, "Show or hide the Keypad", "", "number pad");
     add("any", "app.keypadMove", {}, "Move the Keypad to another corner", "", "number pad position window");
     add("any", "app.keypadPage", {{"by", "1"}}, "Next Keypad page", "", "number pad");

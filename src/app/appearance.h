@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QPoint>
 #include <optional>
+#include <span>
 
 namespace toccata {
 
@@ -27,13 +28,16 @@ public:
     Theme theme() const { return m_theme; }
     // Whether the interface is dark now, whatever decided that.
     bool dark() const;
-    // The score's paper. White paper is a choice within the dark theme.
+    // The score's paper. Dark paper is a choice within the dark theme.
     bool darkPaper() const { return dark() && !m_whitePaper; }
+    bool whitePaper() const { return m_whitePaper; }
     bool keypad() const { return m_keypad; }
+    static std::span<const int> sizes(); // what the size can be, in percent
 
     // One step larger or smaller, or back to normal with 0. Return the new percentage.
     int changeZoom(int by);
     int changeSize(int by);
+    void setSize(int percent); // one of sizes()
     void setHighContrast(bool on);
     void setTheme(Theme theme);
     void setWhitePaper(bool white);
@@ -54,7 +58,7 @@ private:
     int m_size = 100;
     bool m_highContrast = false;
     Theme m_theme = System;
-    bool m_whitePaper = false;
+    bool m_whitePaper = true;
     bool m_keypad = false;
     std::optional<QPoint> m_keypadPlace;
 };

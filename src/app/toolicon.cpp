@@ -52,6 +52,13 @@ Picture pictureOf(const QString& name)
     } else if (name == QLatin1String("close")) {
         p.lines.addPath(polygon({{6.5, 6.5}, {17.5, 17.5}}, false));
         p.lines.addPath(polygon({{17.5, 6.5}, {6.5, 17.5}}, false));
+    } else if (name == QLatin1String("minimize")) {
+        p.lines.addPath(polygon({{5, 12}, {19, 12}}, false));
+    } else if (name == QLatin1String("maximize")) {
+        p.lines.addRoundedRect(5.5, 5.5, 13, 13, 1.5, 1.5);
+    } else if (name == QLatin1String("restore")) {
+        p.lines.addRoundedRect(5, 8.5, 10.5, 10.5, 1.5, 1.5);
+        p.lines.addPath(polygon({{8.5, 5}, {19, 5}, {19, 15.5}}, false));
     }
     return p;
 }

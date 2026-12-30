@@ -9,6 +9,7 @@ Window {
     id: root
 
     required property Controller app
+    required property WindowFrame frame
 
     readonly property color modeColor: app.writing ? Theme.write : Theme.edit
     readonly property color modeLine: app.writing ? Theme.writeLine : Theme.editLine
@@ -41,45 +42,46 @@ Window {
     height: 800
     minimumWidth: 640
     minimumHeight: 420
-    visible: true
+    visible: false // until its frame is ready
     title: app.windowTitle
     color: Theme.paper
 
+    // The pop-up window that waits for the user. The last one opened comes first.
+    readonly property DialogWindow front: choiceWindow.wanted ? choiceWindow : captureWindow.wanted ? captureWindow : overlayWindow ? overlayWindow
+                                        : questionWindow.wanted ? questionWindow : null
+    readonly property DialogWindow overlayWindow: [null, paletteWindow, keysWindow, sheetWindow, printWindow, preferencesWindow][app.overlay]
+    onFrontChanged: {
+        app.front = front
+        if (front)
+            front.open()
+        focusFront()
+        const target = front ?? root
+        target.requestActivate()
+    }
+    // Clicking this window or its button in the taskbar brings the pop-up forward.
+    onActiveChanged: if (active && front) front.requestActivate()
+
     // Gives the keyboard to whatever is in front.
     function focusFront() {
-        if (choiceBox.visible)
-            choiceBox.forceActiveFocus()
-        else if (app.overlay === Controller.PaletteOverlay)
-            commandPalette.begin()
-        else if (app.overlay === Controller.KeysOverlay)
-            keysPage.begin()
-        else if (app.overlay === Controller.CheatSheetOverlay)
-            cheatSheet.begin()
-        else if (app.overlay === Controller.PrintOverlay)
-            printPage.begin()
+        if (front)
+            front.begun()
         else if (app.page === Controller.StartPage)
             startPage.forceActiveFocus()
         else if (app.page === Controller.NewScorePage)
             newScorePage.begin()
-        else if (box.visible)
-            field.forceActiveFocus()
         else
             score.forceActiveFocus()
     }
 
     function focusUnlessMenu() {
-        for (let i = 0; i < menuBar.count; ++i) {
-            if (menuBar.menuAt(i).opened)
-                return // moved on to the next menu
-        }
+        if (titleBar.isOpen())
+            return // moved on to the next menu
         app.menuOpen = false
         focusFront()
     }
 
     readonly property int page: app.page
     onPageChanged: focusFront()
-    readonly property int overlay: app.overlay
-    onOverlayChanged: focusFront()
     Component.onCompleted: focusFront()
 
     onClosing: close => close.accepted = app.readyToClose()
@@ -110,7 +112,8 @@ Window {
         onRejected: root.app.fileCancelled()
         onVisibleChanged: {
             if (!visible) {
-                root.requestActivate()
+                const target = root.front ?? root
+                target.requestActivate()
                 Qt.callLater(root.focusFront)
             }
         }
@@ -123,21 +126,21 @@ Window {
         onRejected: root.app.fileCancelled()
         onVisibleChanged: {
             if (!visible) {
-                root.requestActivate()
+                const target = root.front ?? root
+                target.requestActivate()
                 Qt.callLater(root.focusFront)
             }
         }
     }
 
     // Whether the score itself is in front, so that the menu bar's letters work.
-    readonly property bool scoreInFront: app.page === Controller.ScorePage && app.overlay === Controller.NoOverlay
-                                         && !app.asking && !choiceBox.visible
+    readonly property bool scoreInFront: app.page === Controller.ScorePage && !front
 
     Connections {
         target: root.app
         function onMenuWanted() {
             if (root.scoreInFront)
-                menuBar.itemAt(0).click()
+                titleBar.openFirst()
         }
         function onKeypadCornerWanted() { keypad.nextCorner() }
     }
@@ -150,42 +153,23 @@ Window {
         wanted: root.app.view.keypad && root.app.page === Controller.ScorePage && root.app.overlay === Controller.NoOverlay
     }
 
+    TitleBar {
+        id: titleBar
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        z: 1
+        app: root.app
+        frame: root.frame
+        title: root.title
+        active: root.active || !!root.front
+        showMenu: root.app.page === Controller.ScorePage
+        menuEnabled: root.scoreInFront
+        onMenuClosed: root.focusUnlessMenu()
+    }
+
     ColumnLayout {
-        anchors.fill: parent
+        anchors { fill: parent; topMargin: titleBar.height }
         visible: root.app.page === Controller.ScorePage
         spacing: 0
-
-        MenuBar {
-            id: menuBar
-            Layout.fillWidth: true
-            enabled: root.scoreInFront
-            spacing: 0
-            padding: Theme.px(2)
-            background: Rectangle { color: Theme.paper }
-            delegate: MenuBarItem {
-                id: heading
-                padding: 0
-                leftPadding: Theme.px(root.width < Theme.px(420) ? 5 : 10)
-                rightPadding: leftPadding
-                implicitHeight: Theme.px(26)
-                font.pixelSize: Theme.px(13)
-                palette.windowText: Theme.ink
-                palette.buttonText: Theme.ink
-                focusPolicy: Qt.NoFocus
-                background: Rectangle {
-                    radius: Theme.px(4)
-                    color: heading.highlighted || heading.down ? Theme.chosen : "transparent"
-                }
-            }
-            Component {
-                id: menuMaker
-                AppMenu { app: root.app; onClosed: Qt.callLater(root.focusUnlessMenu) }
-            }
-            Component.onCompleted: {
-                for (const menu of root.app.menus)
-                    addMenu(menuMaker.createObject(menuBar, { items: menu.items, title: menu.title }))
-            }
-        }
 
         // Files and playback.
         Rectangle {
@@ -432,7 +416,7 @@ Window {
                                             else if (modelData.key === "Esc")
                                             root.app.cancelQuestion()
                                             else
-                                            field.accepted()
+                                            question.accept()
                                         }
                                     }
                                 }
@@ -450,155 +434,136 @@ Window {
         }
     }
 
-    // One small question box for commands that need an answer.
-    Rectangle {
-        id: box
-
-        property var choices: []
-        property int chosen: 0
-
-        function refreshChoices() {
-            choices = root.app.askingForChoice ? root.app.choices(field.text) : []
-            chosen = 0
-        }
-
-        visible: root.app.asking
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.25
-        width: Math.min(Theme.px(380), parent.width - 40)
-        height: content.implicitHeight + 32
-        radius: 8
-        color: Theme.paper
-        border.color: root.modeLine
-        border.width: 2
-
-        onVisibleChanged: {
-            if (visible) {
-                field.text = root.app.startText
-                field.selectAll()
-                refreshChoices()
-                field.forceActiveFocus()
-            } else {
-                root.focusFront()
-            }
-        }
-
-        ColumnLayout {
-            id: content
-            anchors.fill: parent
-            anchors.margins: 16
-            spacing: Theme.px(8)
-
-            Text {
-                text: root.app.question
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                color: Theme.ink
-                font.pixelSize: Theme.px(14)
-                font.bold: true
-            }
-            TextField {
-                id: field
-                objectName: "answer"
-                Layout.fillWidth: true
-                font.pixelSize: Theme.px(16)
-                color: Theme.ink
-                Accessible.name: root.app.question
-                onTextEdited: box.refreshChoices()
-                onAccepted: {
-                    if (box.choices.length > 0)
-                        root.app.answerChoice(box.choices[box.chosen].value)
-                    else
-                        root.app.answer(text)
-                }
-                Keys.onEscapePressed: root.app.cancelQuestion()
-                Keys.onUpPressed: box.chosen = Math.max(0, box.chosen - 1)
-                Keys.onDownPressed: box.chosen = Math.min(box.choices.length - 1, box.chosen + 1)
-            }
-            ListView {
-                id: choiceList
-                objectName: "choices"
-                visible: box.choices.length > 0
-                Layout.fillWidth: true
-                implicitHeight: Math.min(contentHeight, Theme.px(240))
-                clip: true
-                model: box.choices
-                currentIndex: box.chosen
-                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                delegate: Rectangle {
-                    required property var modelData
-                    required property int index
-                    width: ListView.view.width
-                    implicitHeight: Theme.px(30)
-                    radius: 4
-                    color: index === box.chosen ? Theme.chosen : "transparent"
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: 8
-                        text: (parent.index === box.chosen ? "› " : "   ") + parent.modelData.name
-                        color: Theme.ink
-                        font.pixelSize: Theme.px(14)
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.app.answerChoice(parent.modelData.value)
-                    }
-                }
-            }
-            Text {
-                visible: root.app.messageIsError
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: root.app.message
-                color: Theme.error
-                font.pixelSize: Theme.px(13)
-            }
-        }
-    }
-
     StartPage {
         id: startPage
-        anchors.fill: parent
+        anchors { fill: parent; topMargin: titleBar.height }
         app: root.app
         visible: root.app.page === Controller.StartPage
     }
     NewScorePage {
         id: newScorePage
-        anchors.fill: parent
+        anchors { fill: parent; topMargin: titleBar.height }
         app: root.app
         visible: root.app.page === Controller.NewScorePage
     }
-    CommandPalette {
-        id: commandPalette
-        app: root.app
-        visible: root.app.overlay === Controller.PaletteOverlay
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.min(80, parent.height * 0.1)
-    }
-    KeysPage {
-        id: keysPage
+
+    // While a pop-up window is open, this one only brings it forward. A search is closed instead.
+    MouseArea {
         anchors.fill: parent
-        app: root.app
-        visible: root.app.overlay === Controller.KeysOverlay
+        z: 2
+        visible: !!root.front
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
+        onWheel: {}
+        onPressed: {
+            if (root.front === paletteWindow) {
+                root.app.closeOverlay()
+            } else {
+                root.front.raise()
+                root.front.requestActivate()
+            }
+        }
     }
-    CheatSheet {
-        id: cheatSheet
-        anchors.fill: parent
+
+    DialogWindow {
+        id: questionWindow
         app: root.app
-        visible: root.app.overlay === Controller.CheatSheetOverlay
+        owner: root
+        wanted: root.app.asking
+        title: "Toccata"
+        roomWidth: question.implicitWidth
+        roomHeight: question.implicitHeight
+        onBegun: question.begin()
+        onDismissed: root.app.cancelQuestion()
+        QuestionBox { id: question; anchors.fill: parent; focus: true; app: root.app }
     }
-    PrintPage {
-        id: printPage
-        anchors.fill: parent
+    DialogWindow {
+        id: paletteWindow
         app: root.app
-        visible: root.app.overlay === Controller.PrintOverlay
+        owner: root
+        wanted: root.app.overlay === Controller.PaletteOverlay
+        title: qsTr("All commands")
+        roomWidth: Theme.px(620)
+        roomHeight: Theme.px(520)
+        onBegun: commandPalette.begin()
+        onDismissed: root.app.closeOverlay()
+        CommandPalette { id: commandPalette; anchors.fill: parent; focus: true; app: root.app }
     }
-    ChoiceBox {
-        id: choiceBox
-        objectName: "choice"
+    DialogWindow {
+        id: keysWindow
         app: root.app
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.25
-        onVisibleChanged: root.focusFront()
+        owner: root
+        wanted: root.app.overlay === Controller.KeysOverlay
+        title: qsTr("Change keys")
+        resizable: true
+        roomWidth: Theme.px(900)
+        roomHeight: Theme.px(680)
+        onBegun: keysPage.begin()
+        onDismissed: root.app.closeOverlay()
+        KeysPage { id: keysPage; anchors.fill: parent; focus: true; app: root.app }
+    }
+    DialogWindow {
+        id: sheetWindow
+        app: root.app
+        owner: root
+        wanted: root.app.overlay === Controller.CheatSheetOverlay
+        title: qsTr("All keys")
+        resizable: true
+        roomWidth: Theme.px(1120)
+        roomHeight: Theme.px(720)
+        onBegun: cheatSheet.begin()
+        onDismissed: root.app.closeOverlay()
+        CheatSheet { id: cheatSheet; anchors.fill: parent; focus: true; app: root.app }
+    }
+    DialogWindow {
+        id: printWindow
+        app: root.app
+        owner: root
+        wanted: root.app.overlay === Controller.PrintOverlay
+        title: qsTr("Print and PDF")
+        resizable: true
+        roomWidth: Theme.px(960)
+        roomHeight: Theme.px(680)
+        onBegun: printPage.begin()
+        onDismissed: root.app.closeOverlay()
+        PrintPage { id: printPage; anchors.fill: parent; focus: true; app: root.app; visible: printWindow.wanted }
+    }
+    DialogWindow {
+        id: preferencesWindow
+        app: root.app
+        owner: root
+        wanted: root.app.overlay === Controller.PreferencesOverlay
+        title: qsTr("Preferences")
+        resizable: true
+        roomWidth: Theme.px(720)
+        roomHeight: Theme.px(640)
+        onBegun: preferences.begin()
+        onDismissed: root.app.closeOverlay()
+        PreferencesPage { id: preferences; anchors.fill: parent; focus: true; app: root.app }
+    }
+    DialogWindow {
+        id: captureWindow
+        app: root.app
+        owner: keysWindow
+        wanted: root.app.keys.capturing
+        title: qsTr("New key")
+        roomWidth: capture.implicitWidth
+        roomHeight: capture.implicitHeight
+        onBegun: capture.begin()
+        onDismissed: root.app.keys.cancelCapture()
+        CaptureBox { id: capture; anchors.fill: parent; focus: true; app: root.app }
+    }
+    DialogWindow {
+        id: choiceWindow
+        app: root.app
+        owner: root.overlayWindow ?? root
+        wanted: choiceBox.buttons.length > 0
+        title: "Toccata"
+        roomWidth: choiceBox.implicitWidth
+        roomHeight: choiceBox.implicitHeight
+        onBegun: choiceBox.begin()
+        // The last button is the one that changes nothing.
+        onDismissed: root.app.choose(choiceBox.buttons.length - 1)
+        ChoiceBox { id: choiceBox; objectName: "choice"; anchors.fill: parent; focus: true; app: root.app }
     }
 }

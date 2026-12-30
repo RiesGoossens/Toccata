@@ -10,7 +10,7 @@
 
 namespace toccata {
 
-Window::Window(AppOptions options) : m_controller(std::move(options))
+Window::Window(AppOptions options) : m_controller(options)
 {
     QCoreApplication::setApplicationVersion(QStringLiteral(TOCCATA_VERSION));
     loadMusicFont();
@@ -23,13 +23,16 @@ Window::Window(AppOptions options) : m_controller(std::move(options))
     qmlRegisterType<ToolIcon>("Toccata", 1, 0, "ToolIcon");
     qmlRegisterType<PagePreview>("Toccata", 1, 0, "PagePreview");
     qmlRegisterUncreatableType<Appearance>("Toccata", 1, 0, "Appearance", QStringLiteral("Provided by the app"));
+    qmlRegisterUncreatableType<WindowFrame>("Toccata", 1, 0, "WindowFrame", QStringLiteral("Provided by the app"));
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/src/app/theme/Theme.qml")), "Toccata", 1, 0, "Theme");
-    m_engine.setInitialProperties({{QStringLiteral("app"), QVariant::fromValue(&m_controller)}});
+    m_engine.setInitialProperties({{QStringLiteral("app"), QVariant::fromValue(&m_controller)}, {QStringLiteral("frame"), QVariant::fromValue(&m_frame)}});
     m_engine.load(QUrl(QStringLiteral("qrc:/src/app/qml/Main.qml")));
     if (m_engine.rootObjects().isEmpty())
         qFatal("The window could not be loaded.");
     m_window = qobject_cast<QQuickWindow*>(m_engine.rootObjects().constFirst());
-    m_window->installEventFilter(&m_controller);
+    m_controller.addWindow(m_window);
+    m_frame.attach(m_window, options.ownTitleBar); // before it shows, so that it does not change size
+    m_window->show();
 }
 
 } // namespace toccata

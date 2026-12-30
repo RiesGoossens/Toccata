@@ -1458,6 +1458,7 @@ CommandRegistry::CommandRegistry()
         {"app.palette", "Search all commands", K::App, windowCommand(&WindowActions::showPalette)},
         {"app.keys", "Change keys", K::App, windowCommand(&WindowActions::showKeys)},
         {"app.cheatSheet", "Cheat sheet", K::App, windowCommand(&WindowActions::showCheatSheet)},
+        {"app.preferences", "Preferences", K::App, windowCommand(&WindowActions::showPreferences)},
         {"app.keypad", "Show or hide the Keypad", K::App, windowCommand(&WindowActions::toggleKeypad)},
         {"app.keypadPage", "Turn the Keypad page", K::App, windowCommand(&WindowActions::turnKeypad)},
         {"view.zoom", "Zoom", K::App, windowCommand(&WindowActions::zoom)},

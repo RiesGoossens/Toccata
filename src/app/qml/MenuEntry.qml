@@ -16,7 +16,7 @@ MenuItem {
     text: info.title
     enabled: !info.reason
     implicitWidth: Theme.px(330)
-    implicitHeight: Theme.px(28)
+    implicitHeight: Theme.px(30)
     padding: 0
     leftPadding: Theme.px(10)
     rightPadding: Theme.px(12)
@@ -57,7 +57,8 @@ MenuItem {
     }
     background: Rectangle {
         color: entry.highlighted ? Theme.chosen : "transparent"
-        border.width: entry.highlighted ? 1 : 0
+        radius: Theme.px(4)
+        border.width: entry.highlighted && Theme.highContrast ? 1 : 0
         border.color: Theme.accent
     }
 }

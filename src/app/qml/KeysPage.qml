@@ -50,12 +50,11 @@ Rectangle {
         keyIndex = current ? Math.min(keyIndex, current.keys.length) : 0
     }
 
-    color: Theme.paper
+    color: Theme.window
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Change keys")
 
-    MouseArea { anchors.fill: parent }
     Keys.onEscapePressed: app.closeOverlay()
 
     ColumnLayout {
@@ -68,15 +67,6 @@ Rectangle {
         Flow {
             Layout.fillWidth: true
             spacing: Theme.px(8)
-            Text {
-                height: Theme.px(30)
-                rightPadding: Theme.px(16)
-                verticalAlignment: Text.AlignVCenter
-                text: qsTr("Keys")
-                color: Theme.ink
-                font.pixelSize: Theme.px(24)
-                font.bold: true
-            }
             Repeater {
                 model: page.keys.presets
                 TextButton {
@@ -245,83 +235,6 @@ Rectangle {
                         text: parent.modelData[1]
                         color: Theme.quiet
                         font.pixelSize: Theme.px(12)
-                    }
-                }
-            }
-        }
-    }
-
-    // Waiting for the new keys. The app reads them, so that any key can be used.
-    Rectangle {
-        anchors.fill: parent
-        visible: page.keys.capturing
-        color: Theme.highContrast ? "#c0000000" : "#80000000"
-        MouseArea { anchors.fill: parent }
-
-        Rectangle {
-            id: capture
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height * 0.25
-            width: Math.min(Theme.px(460), parent.width - 40)
-            height: question.implicitHeight + Theme.px(40)
-            radius: 8
-            color: Theme.paper
-            border.color: Theme.accent
-            border.width: 2
-
-            Accessible.role: Accessible.Dialog
-            Accessible.name: title.text
-
-            Connections {
-                target: page.keys
-                function onCaptureChanged() {
-                    if (page.keys.capturing)
-                        search.Accessible.announce((page.keys.captureKeys || title.text) + ". " + page.keys.captureMessage,
-                                                   Accessible.Assertive)
-                }
-            }
-
-            ColumnLayout {
-                id: question
-                anchors.centerIn: parent
-                width: parent.width - Theme.px(40)
-                spacing: Theme.px(12)
-                Text {
-                    id: title
-                    Layout.fillWidth: true
-                    text: qsTr("Press the new key for “%1”").arg(page.keys.captureTitle)
-                    color: Theme.ink
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Theme.px(16)
-                    font.bold: true
-                }
-                Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: page.keys.captureKeys || "…"
-                    color: Theme.accent
-                    font.pixelSize: Theme.px(26)
-                    font.bold: true
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: page.keys.captureMessage
-                    color: Theme.ink
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Theme.px(14)
-                }
-                Row {
-                    spacing: Theme.px(10)
-                    TextButton {
-                        enabled: page.keys.canSave
-                        activeFocusOnTab: false
-                        text: qsTr("Save (Enter)")
-                        onClicked: page.keys.saveCapture()
-                    }
-                    TextButton {
-                        activeFocusOnTab: false
-                        text: qsTr("Cancel (Esc)")
-                        onClicked: page.keys.cancelCapture()
                     }
                 }
             }

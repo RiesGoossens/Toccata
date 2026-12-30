@@ -11,6 +11,8 @@
 #include <QLocale>
 #include <QStandardPaths>
 #include <QKeyEvent>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -153,6 +155,7 @@ QPoint Controller::keypadPlace(const QSize& size, const QRect& window) const
 {
     constexpr int gap = 24;
     constexpr int statusBar = 120;
+    constexpr int titleBar = 32; // its own, above the place that Qt counts from
     QPoint place = window.bottomRight() - QPoint(size.width() + gap, size.height() + statusBar);
     const QScreen* screen = QGuiApplication::screenAt(window.center());
     if (const auto left = m_view.keypadPlace()) {
@@ -164,7 +167,7 @@ QPoint Controller::keypadPlace(const QSize& size, const QRect& window) const
     }
     const QRect room = (screen ? screen : QGuiApplication::primaryScreen())->availableGeometry();
     return {std::max(room.left(), std::min(place.x(), room.right() + 1 - size.width())),
-            std::max(room.top(), std::min(place.y(), room.bottom() + 1 - size.height()))};
+            std::max(room.top() + titleBar, std::min(place.y(), room.bottom() + 1 - size.height()))};
 }
 
 bool Controller::handleKey(const QKeyEvent& event)
@@ -629,12 +632,33 @@ bool Controller::worksHere(const std::string& command) const
 {
     if (m_page == ScorePage)
         return true;
-    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "view.size"
+    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "app.preferences" || command == "view.size"
         || command == "view.contrast" || command == "view.theme" || command == "view.paper" || command == "file.open" || (command == "file.new" && m_page == StartPage);
+}
+
+void Controller::setFront(QQuickWindow* window)
+{
+    if (m_front == window)
+        return;
+    m_front = window;
+    Q_EMIT frontChanged();
 }
 
 bool Controller::eventFilter(QObject* window, QEvent* event)
 {
+    // A pop-up window takes a moment to get the keyboard. What is typed until then is meant for it.
+    if (m_front && window != m_front
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease || event->type() == QEvent::ShortcutOverride)) {
+        if (eventFilter(m_front, event))
+            return true;
+        event->ignore();
+        QQuickItem* item = m_front->contentItem();
+        while (QQuickItem* inner = item->scopedFocusItem())
+            item = inner;
+        for (; item && !event->isAccepted(); item = item->parentItem())
+            QCoreApplication::sendEvent(item, event);
+        return true;
+    }
     // Alt alone opens the menu bar, as in other programs. Not after Alt+Up, or Alt+Tab to another window.
     const bool isAlt = (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
         && static_cast<const QKeyEvent*>(event)->key() == Qt::Key_Alt;
@@ -763,6 +787,7 @@ void Controller::runCommand(const QString& command)
 void Controller::showPalette() { m_overlay = PaletteOverlay; }
 void Controller::showKeys() { m_overlay = KeysOverlay; }
 void Controller::showCheatSheet() { m_overlay = CheatSheetOverlay; }
+void Controller::showPreferences() { m_overlay = PreferencesOverlay; }
 
 void Controller::toggleKeypad()
 {

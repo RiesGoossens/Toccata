@@ -9,6 +9,9 @@ set(CMAKE_AUTOMOC ON)
 add_compile_definitions(QT_NO_KEYWORDS NOMINMAX)
 
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 PrintSupport Test)
+if(WIN32)
+    find_package(Qt6 6.10 REQUIRED COMPONENTS GuiPrivate) # for the title bar, see windowframe.cpp
+endif()
 find_package(nlohmann_json REQUIRED)
 find_package(Catch2 3 REQUIRED)
 find_package(pugixml REQUIRED)
@@ -58,10 +61,13 @@ toccata_library(render
     LINK toccata_layout Qt6::Gui)
 toccata_library(app
     SOURCES src/app/documents.cpp src/app/appearance.cpp src/app/keyscreen.cpp src/app/printscreen.cpp
-            src/app/controller.cpp
+            src/app/controller.cpp src/app/preferences.cpp src/app/windowframe.cpp
             src/app/menus.cpp src/app/scoreview.cpp src/app/musicsymbol.cpp src/app/toolicon.cpp src/app/window.cpp
     LINK toccata_files toccata_input toccata_playback toccata_platform toccata_render Qt6::Quick Qt6::QuickControls2
          Qt6::PrintSupport)
+if(WIN32)
+    target_link_libraries(toccata_app PRIVATE Qt6::GuiPrivate)
+endif()
 file(GLOB sounds RELATIVE "${CMAKE_SOURCE_DIR}" CONFIGURE_DEPENDS resources/sounds/*.sf3)
 qt_add_resources(toccata_app resources
     PREFIX /
@@ -71,6 +77,8 @@ qt_add_resources(toccata_app resources
         src/app/qml/CommandPalette.qml src/app/qml/KeysPage.qml src/app/qml/CheatSheet.qml
         src/app/qml/Keypad.qml src/app/qml/SearchBox.qml src/app/qml/PrintPage.qml src/app/theme/Theme.qml
         src/app/qml/AppMenu.qml src/app/qml/MenuEntry.qml src/app/qml/BarButton.qml src/app/qml/BarLine.qml src/app/qml/BarEdge.qml
+        src/app/qml/TitleBar.qml src/app/qml/DialogWindow.qml src/app/qml/QuestionBox.qml src/app/qml/PreferencesPage.qml
+        src/app/qml/CaptureBox.qml src/app/qml/DialogButtons.qml
         resources/logo/toccata.png
         resources/fonts/Bravura.otf
         resources/keymaps/default.json resources/keymaps/musescore.json resources/keymaps/sibelius.json

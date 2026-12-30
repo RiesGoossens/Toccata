@@ -15,16 +15,37 @@ Window {
 
     // Puts it where it was left, or else at the lower right of the score.
     function place() {
+        placing = true
         const spot = app.keypadPlace(Qt.size(width, height), Qt.rect(main.x, main.y, main.width, main.height))
         x = spot.x
         y = spot.y
+        placing = false
     }
+    // Remembers where the user leaves it.
+    property bool placing: false
+    function moved() {
+        if (visible && !placing)
+            settle.restart()
+    }
+    onXChanged: moved()
+    onYChanged: moved()
+    Timer {
+        id: settle
+        interval: 300
+        onTriggered: if (pad.visible) pad.app.keypadMoved(Qt.point(pad.x, pad.y))
+    }
+    onClosing: close => {
+        close.accepted = false
+        app.runCommand("app.keypad")
+    }
+
     // The four corners of the main window in turn, so that no mouse is needed.
     property int corner: 0
     function nextCorner() {
         corner = (corner + 1) % 4
         const right = main.width - width - 24
         const low = main.height - height - Theme.px(90)
+        placing = true
         x = main.x + (corner < 2 ? right : 24)
         y = main.y + Math.max(0, corner === 0 || corner === 3 ? low : Theme.px(120))
         app.keypadMoved(Qt.point(x, y))
@@ -43,97 +64,40 @@ Window {
     onActiveChanged: if (active) main.requestActivate()
 
     transientParent: main
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+    flags: Qt.Tool | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowDoesNotAcceptFocus
     title: qsTr("Keypad")
-    color: Theme.toolbar
-    width: 4 * cell + 3 * gap + Theme.px(24)
-    height: 5 * cell + 4 * gap + Theme.px(24) + header.height + footer.height
+    color: Theme.window
+    readonly property real fixedWidth: 4 * cell + 3 * gap + Theme.px(24)
+    readonly property real fixedHeight: 5 * cell + 4 * gap + Theme.px(24) + footer.height
+    width: fixedWidth
+    height: fixedHeight
+    minimumWidth: fixedWidth
+    maximumWidth: fixedWidth
+    minimumHeight: fixedHeight
+    maximumHeight: fixedHeight
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.paper
-        border.color: Theme.capEdge
+        color: Theme.window
 
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Keypad, page %1 of 2").arg(pad.app.keypadPage)
     }
     Rectangle {
-        id: header
-        x: 1
-        y: 1
-        width: parent.width - 2
-        height: Theme.px(34)
-        color: Theme.toolbar
-
-        Text {
-            x: Theme.px(12)
-            anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Keypad")
-            color: Theme.ink
-            font.pixelSize: Theme.px(13)
-            font.bold: true
-        }
-        MouseArea {
-            objectName: "keypadHandle"
-            property point start
-            anchors.fill: parent
-            cursorShape: Qt.SizeAllCursor
-            onPressed: mouse => start = Qt.point(mouse.x, mouse.y)
-            onPositionChanged: mouse => {
-                pad.x += Math.round(mouse.x - start.x)
-                pad.y += Math.round(mouse.y - start.y)
-            }
-            onReleased: pad.app.keypadMoved(Qt.point(pad.x, pad.y))
-        }
-        Rectangle {
-            objectName: "keypadClose"
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.px(4)
-            anchors.verticalCenter: parent.verticalCenter
-            width: Theme.px(26)
-            height: width
-            radius: 4
-            color: closing.containsMouse ? Theme.chosen : "transparent"
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Close the Keypad")
-            Accessible.onPressAction: pad.app.runCommand("app.keypad")
-            ToolIcon {
-                anchors.centerIn: parent
-                width: Theme.px(18)
-                height: width
-                name: "close"
-                color: Theme.ink
-            }
-            MouseArea {
-                id: closing
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: pad.app.runCommand("app.keypad")
-            }
-        }
-    }
-    Rectangle {
         id: footer
-        x: 1
-        y: parent.height - height - 1
-        width: parent.width - 2
+        anchors.bottom: parent.bottom
+        width: parent.width
         height: Theme.px(28)
-        color: Theme.toolbar
+        visible: pad.app.keypadKey !== ""
+        color: Theme.window
         Row {
             x: Theme.px(12)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.px(5)
+            KeyCap { text: pad.app.keypadKey }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Drag to move")
-                color: Theme.quiet
-                font.pixelSize: Theme.px(12)
-            }
-            KeyCap { visible: text !== ""; text: pad.app.keypadKey }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: pad.app.keypadKey !== ""
-                text: qsTr("close")
+                text: qsTr("Close")
                 color: Theme.quiet
                 font.pixelSize: Theme.px(12)
             }
@@ -142,7 +106,7 @@ Window {
 
     Item {
         x: Theme.px(12)
-        y: header.height + Theme.px(12)
+        y: Theme.px(12)
         width: 4 * pad.cell + 3 * pad.gap
         height: 5 * pad.cell + 4 * pad.gap
 

@@ -11,7 +11,7 @@ namespace toccata {
 namespace {
 
 constexpr int zooms[] = {50, 60, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300};
-constexpr int sizes[] = {100, 110, 125, 150, 175, 200};
+constexpr int sizeSteps[] = {100, 110, 125, 150, 175, 200};
 constexpr const char* themes[] = {"system", "light", "dark"};
 
 template <typename Steps>
@@ -35,11 +35,11 @@ Appearance::Appearance(const QString& folder) : m_file(folder + QStringLiteral("
 {
     const QSettings settings(m_file, QSettings::IniFormat);
     m_zoom = known(zooms, settings.value(QStringLiteral("zoom"), 100).toInt());
-    m_size = known(sizes, settings.value(QStringLiteral("size"), 100).toInt());
+    m_size = known(sizeSteps, settings.value(QStringLiteral("size"), 100).toInt());
     m_keypad = settings.value(QStringLiteral("keypad"), false).toBool();
     if (settings.contains(QStringLiteral("keypadPlace")))
         m_keypadPlace = settings.value(QStringLiteral("keypadPlace")).toPoint();
-    m_whitePaper = settings.value(QStringLiteral("whitePaper"), false).toBool();
+    m_whitePaper = settings.value(QStringLiteral("whitePaper"), true).toBool();
     const QString theme = settings.value(QStringLiteral("theme")).toString();
     for (const Theme t : {System, Light, Dark}) {
         if (theme == QLatin1String(themes[t]))
@@ -67,9 +67,17 @@ int Appearance::changeZoom(int by)
 
 int Appearance::changeSize(int by)
 {
-    m_size = step(sizes, m_size, by);
+    m_size = step(sizeSteps, m_size, by);
     store("size", m_size);
     return m_size;
+}
+
+std::span<const int> Appearance::sizes() { return sizeSteps; }
+
+void Appearance::setSize(int percent)
+{
+    m_size = known(sizeSteps, percent);
+    store("size", m_size);
 }
 
 void Appearance::setHighContrast(bool on)

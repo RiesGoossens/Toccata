@@ -43,7 +43,7 @@ const std::vector<Item>& menuTree()
         sub("&File", {go("file.new"), go("file.open"), line, go("file.save"), go("file.saveAs"), go("file.export"), line, go("file.print")}),
         sub("&Edit", {go("edit.undo"), go("edit.redo"), line, go("music.cut", {{"else", "note"}}), go("music.copy", {{"else", "note"}}),
                       go("music.paste"), go("music.delete", {{"else", "note"}}), line, go("select.all"), go("select.voice"), line,
-                      go("music.repeat"), go("music.send"), go("music.transpose"), go("edit.again"), line, go("cursor.goto")}),
+                      go("music.repeat"), go("music.send"), go("music.transpose"), go("edit.again"), line, go("cursor.goto"), line, go("app.preferences")}),
         sub("&View", {go("view.zoom", {{"by", "1"}}), go("view.zoom", {{"by", "-1"}}), go("view.zoom", {{"by", "0"}}), line,
                       sub("Theme", {go("view.theme", {{"name", "light"}}, "Light"), go("view.theme", {{"name", "dark"}}, "Dark"),
                                     go("view.theme", {{"name", "system"}}, "Follow Windows"), line, go("view.paper", {}, "White score paper")}),
@@ -223,7 +223,7 @@ QVariantList Controller::noteBar() const
 QVariantList Controller::startKeys() const
 {
     QVariantList out;
-    for (const char* command : {"app.palette", "app.keys"}) {
+    for (const char* command : {"app.palette", "app.keys", "app.preferences"}) {
         if (const QVariantMap entry = describe(command); !entry[QStringLiteral("keys")].toString().isEmpty())
             out.append(entry);
     }

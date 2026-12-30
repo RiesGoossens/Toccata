@@ -7,6 +7,8 @@
 #include "playback/player.h"
 
 #include <QObject>
+#include <QPointer>
+#include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -23,6 +25,7 @@ struct AppOptions {
     QString file;              // opened at once
     // Stands in for the system's file dialog in tests. Gets whether it is for saving; empty = cancelled.
     std::function<QString(bool)> chooseFile;
+    bool ownTitleBar = false; // draws it on any system, for tests; on Windows it always does
     QString printToFile; // for tests, instead of paper
 };
 
@@ -57,6 +60,8 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QVariantMap bar READ bar NOTIFY changed)
     Q_PROPERTY(QVariantList noteBar READ noteBar NOTIFY changed)
     Q_PROPERTY(QVariantList startKeys READ startKeys NOTIFY changed)
+    Q_PROPERTY(QVariantList preferences READ preferences NOTIFY changed)
+    Q_PROPERTY(QQuickWindow* front READ front WRITE setFront NOTIFY frontChanged) // told by the window
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(QVariantMap choice READ choice NOTIFY changed)
     Q_PROPERTY(QVariantList startItems READ startItems NOTIFY startItemsChanged)
@@ -66,7 +71,7 @@ public:
     Q_ENUM(Page)
 
     // What lies over the page.
-    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay, PrintOverlay };
+    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay, PrintOverlay, PreferencesOverlay };
     Q_ENUM(Overlay)
 
     // A question with buttons, each with a key. The first is what Enter does.
@@ -139,6 +144,15 @@ public:
     // What else the start screen can do, as {action, title, keys}.
     QVariantList startKeys() const;
 
+    // The settings, as {id, section, title, detail, options, chosen}. Options "Off" and "On" are a switch.
+    QVariantList preferences() const;
+    Q_INVOKABLE void changePreference(const QString& id, int option);
+    QQuickWindow* front() const { return m_front; }
+    void setFront(QQuickWindow* window);
+    // Every window of the app says so here, so that keys go to the one in front and new keys can be
+    // caught in any of them.
+    Q_INVOKABLE void addWindow(QObject* window) { window->installEventFilter(this); }
+
     void ask(Choice choice);
     void notify(const QString& message, bool isError = false);
     void pickFile(FileWish wish);
@@ -198,6 +212,7 @@ Q_SIGNALS:
     void closeNow();
     void menuWanted();
     void menuOpenChanged();
+    void frontChanged();
     void keypadCornerWanted();
 
 protected:
@@ -217,6 +232,7 @@ private:
     void showPalette() override;
     void showKeys() override;
     void showCheatSheet() override;
+    void showPreferences() override;
     void toggleKeypad() override;
     void turnKeypad(int by) override;
     void zoom(int by) override;
@@ -267,6 +283,7 @@ private:
     bool m_spokenWriting = false;
     int m_timer = 0;
     bool m_menuOpen = false;
+    QPointer<QQuickWindow> m_front; // the pop-up window that waits for the user, if any
     bool m_altAlone = false; // Alt went down and nothing else happened since
 
     Page m_page = StartPage;

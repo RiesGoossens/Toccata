@@ -15,6 +15,11 @@ QtObject {
     function onScore(light, night, contrast) { return highContrast ? contrast : darkPaper ? night : light }
 
     readonly property color paper: pick("#ffffff", "#282a30", "#000000") // behind most text
+    // Title bars and pop-up windows, as in Windows 11.
+    readonly property color window: pick("#f3f3f3", "#202020", "#000000")
+    readonly property color card: pick("#ffffff", "#2b2b2b", "#000000")
+    readonly property color cardEdge: pick("#e5e5e5", "#3a3a3a", "#b0b0b0")
+    readonly property color hover: pick("#e9e9e9", "#383838", "#0b3a66")
     readonly property color toolbar: pick("#f3f4f6", "#2f3238", "#000000")
     readonly property color desk: pick("#c9cdd3", "#141518", "#000000")
     readonly property color ink: pick("#1f2328", "#e8eaed", "#ffffff")

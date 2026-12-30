@@ -94,7 +94,7 @@ TEST_CASE("Keys are changed by keyboard and stay after a restart", "[keys]")
     QTemporaryDir folder;
     {
         App app(folder);
-        app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
+        app.keys.press(Qt::Key_F1, Qt::ControlModifier);
         REQUIRE(app.c().overlay() == Controller::KeysOverlay);
         QTest::qWait(30);
         save(app.window.window(), "12-keys.png");
@@ -140,7 +140,7 @@ TEST_CASE("Keys are changed by keyboard and stay after a restart", "[keys]")
 
     // Remove, and reset one.
     KeyScreen& keys = *app.window.controller().keys();
-    app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
+    app.keys.press(Qt::Key_F1, Qt::ControlModifier);
     app.keys.type("jump");
     app.keys.press(Qt::Key_Delete);
     CHECK(keys.rows(QStringLiteral("jump"))[0].toMap()[QStringLiteral("keys")].toList().isEmpty());
@@ -160,7 +160,7 @@ TEST_CASE("Keys are changed with the mouse", "[keys]")
     click(window, QStringLiteral("G"));
     REQUIRE(app.window.controller().keys()->capturing());
     app.keys.type("x");
-    click(window, QStringLiteral("Save (Enter)"));
+    click(window, QStringLiteral("Save"));
     INFO(app.c().message().toStdString());
     CHECK(app.window.controller().keys()->rows(QStringLiteral("jump"))[0].toMap()[QStringLiteral("changed")].toBool());
     click(window, QStringLiteral("Close (Esc)"));
@@ -177,7 +177,7 @@ TEST_CASE("Presets, reset, export and import", "[keys]")
     options.chooseFile = [&](bool) { return file; };
     App app(folder, false, options);
     KeyScreen& keys = *app.window.controller().keys();
-    app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
+    app.keys.press(Qt::Key_F1, Qt::ControlModifier);
     // Backwards from the search field: Close, Export, Import, Like Sibelius. "Reset all" is off.
     for (int i = 0; i < 4; ++i)
         app.keys.press(Qt::Key_Backtab, Qt::ShiftModifier);
@@ -351,7 +351,7 @@ TEST_CASE("Zoom, size and contrast work and are remembered", "[keys]")
     QQuickWindow* window = app.window.window();
     save(window, "18-contrast-start.png");
     // Window commands also work outside a score, but others do not.
-    app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
+    app.keys.press(Qt::Key_F1, Qt::ControlModifier);
     CHECK(app.c().overlay() == Controller::KeysOverlay);
     QTest::qWait(30);
     save(window, "19-contrast-keys.png");
@@ -468,7 +468,7 @@ TEST_CASE("A screen reader hears what happens and finds a name for everything", 
     CHECK(heard(QStringLiteral("Transpose by an interval or to a key, T")));
     names("palette");
     app.keys.press(Qt::Key_Escape);
-    app.keys.press(Qt::Key_Comma, Qt::ControlModifier);
+    app.keys.press(Qt::Key_F1, Qt::ControlModifier);
     app.keys.type("jump");
     CHECK(heard(QStringLiteral("Go to a bar, instrument or rehearsal mark, Edit mode, G")));
     app.keys.enter();

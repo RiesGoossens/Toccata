@@ -34,23 +34,16 @@ Rectangle {
             app.runAction(items[index].action)
     }
 
-    width: Math.min(Theme.px(620), parent.width - 40)
-    height: Math.min(content.implicitHeight + Theme.px(12) + footer.height, parent.height - y - 20)
-    radius: 8
-    color: Theme.paper
-    border.color: Theme.accent
-    border.width: 2
+    color: Theme.card
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("All commands")
-
-    MouseArea { anchors.fill: parent }
 
     ColumnLayout {
         id: content
         anchors.fill: parent
         anchors.margins: Theme.px(12)
-        anchors.bottomMargin: footer.height
+        anchors.bottomMargin: footer.height + Theme.px(6)
         spacing: Theme.px(8)
 
         SearchBox {
@@ -74,7 +67,6 @@ Rectangle {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: Theme.px(34) * Math.min(12, Math.max(1, finder.items.length))
             clip: true
             model: finder.items
             highlightMoveDuration: 0
@@ -142,12 +134,11 @@ Rectangle {
 
     Rectangle {
         id: footer
-        x: 2
-        y: parent.height - height - 2
-        width: parent.width - 4
-        height: Theme.px(36)
-        radius: 6
-        color: Theme.toolbar
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Theme.px(40)
+        color: Theme.window
+        Rectangle { width: parent.width; height: 1; color: Theme.cardEdge }
         Row {
             x: Theme.px(18)
             anchors.verticalCenter: parent.verticalCenter

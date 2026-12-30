@@ -54,14 +54,14 @@ Menu {
             entry.look()
     }
 
-    implicitWidth: Theme.px(330) + 2
+    implicitWidth: Theme.px(330) + 2 * padding
     margins: 4 // stays inside a small window, and scrolls there
-    padding: 1
+    padding: Theme.px(4)
     background: Rectangle {
         implicitWidth: Theme.px(200)
-        color: Theme.paper
-        border.color: Theme.capEdge
-        radius: 3
+        color: Theme.card
+        border.color: Theme.cardEdge
+        radius: Theme.px(8)
     }
     // For a menu inside this one.
     delegate: MenuItem {
@@ -69,7 +69,7 @@ Menu {
         Keys.onUpPressed: menu.step(menu.currentIndex, -1)
         Keys.onDownPressed: menu.step(menu.currentIndex, 1)
         implicitWidth: Theme.px(330)
-        implicitHeight: Theme.px(28)
+        implicitHeight: Theme.px(30)
         padding: 0
         leftPadding: Theme.px(32)
         font.pixelSize: Theme.px(13)
@@ -84,7 +84,8 @@ Menu {
         }
         background: Rectangle {
             color: opener.highlighted ? Theme.chosen : "transparent"
-            border.width: opener.highlighted ? 1 : 0
+            radius: Theme.px(4)
+            border.width: opener.highlighted && Theme.highContrast ? 1 : 0
             border.color: Theme.accent
         }
     }
