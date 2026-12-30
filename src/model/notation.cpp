@@ -296,6 +296,14 @@ std::pair<int, int> stavesOfPart(const Score& score, int staff)
     return {first, last};
 }
 
+Score partOf(const Score& score, Id part)
+{
+    Score out = score;
+    std::erase_if(out.staves, [&](const StaffPtr& s) { return s->part != part; });
+    out.concertPitch = false;
+    return out;
+}
+
 Score withInstrument(const Score& score, int staff, const Instrument& instrument)
 {
     Score added = makeScore({instrument}, score.barCount());

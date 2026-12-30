@@ -1069,6 +1069,19 @@ Result setChords(Editor& e, const Args& args)
     return {};
 }
 
+// The title and the composer, which stand above the score.
+auto setHeading(std::string Score::*which, const char* name)
+{
+    return [which, name](Editor& e, const Args& args) {
+        std::string text = args.text("text");
+        while (!text.empty() && text.back() == ' ')
+            text.pop_back();
+        text.erase(0, std::min(text.find_first_not_of(' '), text.size()));
+        e.doc.score.*which = text;
+        return Result{true, text.empty() ? std::string("Removed the ") + name + "." : std::string("Changed the ") + name + "."};
+    };
+}
+
 Result setTempo(Editor& e, const Args& args)
 {
     const int bar = markedRange(e).start.bar;
@@ -1398,6 +1411,8 @@ CommandRegistry::CommandRegistry()
         {"lyrics.set", "Lyrics", K::Edit, setLyrics, false, P::Lyrics, "text", noNoteInRange},
         {"chords.set", "Chord symbols", K::Edit, setChords, false, P::Chords, "text", noPlace},
         {"tempo.set", "Tempo", K::Edit, setTempo, false, P::Tempo, "tempo", noPlace},
+        {"title.set", "Title", K::Edit, setHeading(&Score::title, "title"), false, P::Title, "text"},
+        {"composer.set", "Composer", K::Edit, setHeading(&Score::composer, "composer"), false, P::Composer, "text"},
         {"rehearsal.toggle", "Rehearsal mark", K::Edit, toggleRehearsalMark, false, P::None, "", noPlace},
         {"instrument.add", "Add an instrument", K::Edit, addInstrument, false, P::Instrument, "name"},
         {"instrument.remove", "Remove the instrument", K::Edit, removeInstrument, false, P::None, "", onlyInstrument},
@@ -1418,6 +1433,8 @@ CommandRegistry::CommandRegistry()
         {"file.open", "Open", K::App, fileCommand(&FileActions::open)},
         {"file.save", "Save", K::App, fileCommand(&FileActions::save)},
         {"file.saveAs", "Save as", K::App, fileCommand(&FileActions::saveAs)},
+        {"file.export", "Export as MusicXML", K::App, fileCommand(&FileActions::exportMusicXml)},
+        {"file.print", "Print and PDF", K::App, fileCommand(&FileActions::print)},
         {"app.palette", "Search all commands", K::App, windowCommand(&WindowActions::showPalette)},
         {"app.keys", "Change keys", K::App, windowCommand(&WindowActions::showKeys)},
         {"app.cheatSheet", "Cheat sheet", K::App, windowCommand(&WindowActions::showCheatSheet)},
@@ -1512,6 +1529,10 @@ std::string promptStart(const Editor& editor, PromptKind kind)
 {
     const Moment at = editor.currentMoment();
     const Score& score = editor.score();
+    if (kind == PromptKind::Title)
+        return score.title;
+    if (kind == PromptKind::Composer)
+        return score.composer;
     if (at.bar >= score.barCount())
         return {};
     if (kind == PromptKind::Lyrics)

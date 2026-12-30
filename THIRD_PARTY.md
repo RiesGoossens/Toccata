@@ -7,6 +7,8 @@
 | [stb_vorbis](https://github.com/nothings/stb) | MIT or public domain | `third_party/stb` (licence at the end of the file) |
 | [miniaudio](https://github.com/mackron/miniaudio) | MIT-0 or public domain | `third_party/miniaudio` |
 | [JSON for Modern C++](https://github.com/nlohmann/json) | MIT, © Niels Lohmann | Compiled in |
+| [pugixml](https://pugixml.org) | MIT, © Arseny Kapoulkine | Reads and writes XML |
+| [zlib](https://zlib.net) | zlib licence, © Jean-loup Gailly and Mark Adler | Opens compressed MusicXML |
 | [Bravura](https://github.com/steinbergmedia/bravura) | SIL OFL 1.1 | `resources/fonts` |
 | Instrument sounds from MuseScore_General_Full 0.2.1 | MIT | `resources/sounds`, except the piano. Cut down from the Debian/Ubuntu package with `tools/subset_soundfont.py`; the sounds themselves are unchanged. |
 | Piano sound from FluidR3Mono_GM 2.315 | MIT | `resources/sounds/gm0.sf3`. Cut down in the same way. |

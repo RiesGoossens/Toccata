@@ -6,10 +6,10 @@
 | 2 | Safe to use: saving, recovery, instruments, signatures, mouse | Done |
 | 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
 | 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 (fed885c) |
-| 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
+| 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | Done, version 0.5.0 |
 | 6 | **Interface redesign** (new, below) | Not started, not a priority |
 | 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
-| 7 | **Later list** (was 6): linked parts, pickup bars, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+| 7 | **Later list** (was 6): linked parts, pickup bars, repeats, clef changes, grace notes and ornaments (all of which MusicXML import leaves out for now), multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
 

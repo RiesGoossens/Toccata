@@ -1,6 +1,7 @@
 #include "app/window.h"
 
 #include <QGuiApplication>
+#include <QPrinterInfo>
 #include <QQuickStyle>
 #include <QStandardPaths>
 #include <QTimer>
@@ -21,7 +22,9 @@ int main(int argc, char* argv[])
     toccata::Window window(options);
 
     // Used by the build to check that the packaged app has all its files.
-    if (app.arguments().contains(QLatin1String("--smoke-test")))
-        QTimer::singleShot(1000, &app, &QCoreApplication::quit);
+    if (app.arguments().contains(QLatin1String("--smoke-test"))) {
+        constexpr int noPrinter = 4; // fine only if the computer has none
+        QTimer::singleShot(1000, &app, [] { QCoreApplication::exit(QPrinterInfo::availablePrinterNames().isEmpty() ? noPrinter : 0); });
+    }
     return app.exec();
 }

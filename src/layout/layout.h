@@ -96,6 +96,10 @@ struct Layout {
     std::vector<double> barLength; // in whole notes
     double width = 0;
     double height = 0;
+    // On paper, page n reaches from n * pageHeight down to (n + 1) * pageHeight.
+    int pages = 1;
+    double pageHeight = 0;
+    bool fits = true; // false if a system is higher than a page
 
     // The slot at or just before a moment. nullptr if there is none.
     const Slot* slotAt(int staff, Moment at, int voice = 0) const;
@@ -116,6 +120,16 @@ struct Layout {
     std::optional<Hit> hitTest(Point p, std::optional<int> voice = {}) const;
 };
 
+// One long page for the screen.
 Layout layoutScore(const Score& score, double width);
+
+// Pages of paper, without their margins.
+struct PageFormat {
+    double width = 0;
+    double height = 0;
+    bool joinRests = false; // draw several empty bars as one, as musicians expect in a part
+    std::string part = {};  // the instrument's name, for the top of its part
+};
+Layout layoutPages(const Score& score, const PageFormat& format);
 
 } // namespace toccata

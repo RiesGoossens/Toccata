@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QPainterPath>
 #include <QRawFont>
+#include <limits>
 
 namespace toccata {
 namespace {
@@ -62,18 +63,26 @@ void paintSymbol(QPainter& painter, char32_t symbol, const QRectF& box, const QC
     painter.restore();
 }
 
-void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& colors)
+namespace {
+
+// Draws what stands between two heights.
+void paintBetween(QPainter& painter, const Layout& layout, const PaintColors& colors, double top, double bottom)
 {
+    const auto away = [&](const Point& p) { return p.y < top || p.y >= bottom; };
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setBrush(colors.ink);
 
     for (const Line& l : layout.lines) {
+        if (away(l.from))
+            continue;
         painter.setPen(QPen(colors.of(l.tone), l.width, Qt::SolidLine, Qt::FlatCap));
         painter.drawLine(QPointF(l.from.x, l.from.y), QPointF(l.to.x, l.to.y));
     }
     painter.setPen(Qt::NoPen);
     for (const Beam& b : layout.beams) {
+        if (away(b.from))
+            continue;
         painter.setBrush(colors.of(b.tone));
         const double half = b.thickness / 2;
         const QPointF corners[] = {{b.from.x, b.from.y - half}, {b.to.x, b.to.y - half},
@@ -81,6 +90,8 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
         painter.drawConvexPolygon(corners, 4);
     }
     for (const Tie& t : layout.ties) {
+        if (away(t.from))
+            continue;
         const double width = t.to.x - t.from.x;
         const double bend = (t.curvesUp ? -1 : 1) * (t.height > 0 ? t.height : qBound(0.6, width * 0.15, 1.4));
         painter.setBrush(colors.of(t.tone));
@@ -92,12 +103,16 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
         painter.drawPath(path);
     }
     for (const Glyph& g : layout.glyphs) {
+        if (away(g.at))
+            continue;
         painter.setBrush(colors.of(g.tone));
         paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y), g.scale);
     }
 
     painter.setPen(colors.ink);
     for (const Label& l : layout.labels) {
+        if (away(l.at))
+            continue;
         // Text engines want sizes of several pixels, so draw large and scale down.
         constexpr double zoom = 20;
         QFont font = QGuiApplication::font();
@@ -111,6 +126,22 @@ void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& col
         painter.drawText(QPointF(l.at.x * zoom - width, l.at.y * zoom), text);
         painter.restore();
     }
+    painter.restore();
+}
+
+} // namespace
+
+void paintLayout(QPainter& painter, const Layout& layout, const PaintColors& colors)
+{
+    constexpr double endless = std::numeric_limits<double>::infinity();
+    paintBetween(painter, layout, colors, -endless, endless);
+}
+
+void paintPage(QPainter& painter, const Layout& layout, int page, const PaintColors& colors)
+{
+    painter.save();
+    painter.translate(0, -page * layout.pageHeight);
+    paintBetween(painter, layout, colors, page * layout.pageHeight, (page + 1) * layout.pageHeight);
     painter.restore();
 }
 

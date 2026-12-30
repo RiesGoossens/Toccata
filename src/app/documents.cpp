@@ -1,6 +1,6 @@
 #include "app/documents.h"
 
-#include "files/scorefile.h"
+#include "files/musicxml.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -18,6 +18,16 @@ QString tr(const char* text) { return QCoreApplication::translate("Documents", t
 
 QString settingsFile(const QString& folder) { return folder + QStringLiteral("/recent.ini"); }
 
+// The old file stays until the new one is complete.
+QString write(const QString& path, const std::string& text)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), qint64(text.size())) != qint64(text.size())
+        || !file.commit())
+        return tr("%1 could not be written: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+    return {};
+}
+
 } // namespace
 
 Documents::Documents(const QString& folder) : m_folder(folder)
@@ -32,18 +42,28 @@ Documents::Documents(const QString& folder) : m_folder(folder)
 
 Documents::~Documents() = default;
 
-QString Documents::load(const QString& path, Score& score)
+QString Documents::load(const QString& path, Score& score, QStringList* remarks)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return tr("%1 could not be opened: %2").arg(QDir::toNativeSeparators(path), file.errorString());
     if (file.size() > largestFile)
-        return tr("%1 is too large to be a Toccata file.").arg(QFileInfo(path).fileName());
+        return tr("%1 is too large to be a score.").arg(QFileInfo(path).fileName());
     const QByteArray data = file.readAll();
     if (file.error() != QFileDevice::NoError)
         return tr("%1 could not be read: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+    const std::string_view content(data.constData(), size_t(data.size()));
     try {
-        score = readScore({data.constData(), size_t(data.size())});
+        if (isImport(path)) {
+            Imported in = readMusicXml(content);
+            score = std::move(in.score);
+            for (const std::string& problem : in.problems) {
+                if (remarks)
+                    remarks->append(QString::fromStdString(problem));
+            }
+        } else {
+            score = readScore(content);
+        }
     } catch (const FileError& e) {
         return tr("%1 could not be opened. %2").arg(QFileInfo(path).fileName(), QString::fromStdString(e.what()));
     }
@@ -52,12 +72,25 @@ QString Documents::load(const QString& path, Score& score)
 
 QString Documents::save(const QString& path, const Score& score)
 {
-    const std::string text = writeScore(score);
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), qint64(text.size())) != qint64(text.size())
-        || !file.commit())
-        return tr("Not saved. %1 could not be written: %2").arg(QDir::toNativeSeparators(path), file.errorString());
-    return {};
+    const QString error = write(path, writeScore(score));
+    return error.isEmpty() ? QString() : tr("Not saved. %1").arg(error);
+}
+
+QString Documents::exportMusicXml(const QString& path, const Score& score) { return write(path, writeMusicXml(score)); }
+
+bool Documents::isImport(const QString& path)
+{
+    const QString ending = QFileInfo(path).suffix().toLower();
+    return ending == QLatin1String("musicxml") || ending == QLatin1String("xml") || ending == QLatin1String("mxl");
+}
+
+QString Documents::fileName(QString text)
+{
+    for (QChar& c : text) {
+        if (QStringLiteral("<>:\"/\\|?*").contains(c) || c < u' ')
+            c = u'_';
+    }
+    return text;
 }
 
 QList<Documents::Recovered> Documents::recovered() const
