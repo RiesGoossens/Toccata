@@ -7,10 +7,13 @@
 #include <QPainter>
 #include <QStyleHints>
 #include <QWheelEvent>
+#include <cmath>
 
 namespace toccata {
 namespace {
-constexpr double normalSpace = 8; // pixels
+// At normal zoom a staff of 6 mm, the usual size, has 8 pixels between its lines.
+constexpr double normalPixelsPerMm = 16 / 3.0;
+constexpr double deskMargin = 24; // pixels around and between the pages
 }
 
 ScoreView::ScoreView(QQuickItem* parent) : QQuickPaintedItem(parent)
@@ -19,10 +22,10 @@ ScoreView::ScoreView(QQuickItem* parent) : QQuickPaintedItem(parent)
     setAcceptedMouseButtons(Qt::LeftButton);
     setAcceptHoverEvents(true);
     connect(this, &ScoreView::colorsChanged, this, [this] {
-        setFillColor(m_paper);
+        setFillColor(m_desk);
         update();
     });
-    setFillColor(m_paper);
+    setFillColor(m_desk);
     m_playTimer.setInterval(16);
     connect(&m_playTimer, &QTimer::timeout, this, &ScoreView::updatePlayMarker);
 }
@@ -47,14 +50,65 @@ void ScoreView::geometryChange(const QRectF& now, const QRectF& before)
         refresh();
 }
 
-double ScoreView::space() const
+double ScoreView::pixelsPerMm() const
 {
-    return normalSpace * (m_controller ? m_controller->view().zoom() : 1);
+    return normalPixelsPerMm * (m_controller ? m_controller->view().zoom() : 1);
+}
+
+double ScoreView::space() const { return m_book.staff / 4 * pixelsPerMm(); }
+
+int ScoreView::pageAt(double y) const
+{
+    return std::clamp(int(std::floor(y / m_book.layout.pageHeight)), 0, std::max(0, m_book.layout.pages - 1));
+}
+
+QSizeF ScoreView::content() const
+{
+    const QSizeF sheet = m_format.paper * pixelsPerMm();
+    return {sheet.width() + 2 * deskMargin, m_book.layout.pages * (sheet.height() + deskMargin) + deskMargin};
+}
+
+QRectF ScoreView::pageRect(int page) const
+{
+    const QSizeF sheet = m_format.paper * pixelsPerMm();
+    const double left = std::max(deskMargin, std::round((width() - sheet.width()) / 2)) - m_scroll.x();
+    return {QPointF(left, deskMargin + page * (sheet.height() + deskMargin) - m_scroll.y()), sheet};
+}
+
+QPointF ScoreView::pageStart(int page) const
+{
+    constexpr double margin = PrintScreen::margin;
+    return pageRect(page).topLeft() + QPointF(margin, margin) * pixelsPerMm();
+}
+
+QPointF ScoreView::toItem(Point p) const
+{
+    const int page = pageAt(p.y);
+    return pageStart(page) + QPointF(p.x, p.y - page * m_book.layout.pageHeight) * space();
+}
+
+std::optional<Point> ScoreView::toLayout(QPointF position) const
+{
+    for (int page = 0; page < m_book.layout.pages; ++page) {
+        if (!pageRect(page).contains(position))
+            continue;
+        const QPointF p = (position - pageStart(page)) / space();
+        // The margins belong to this page, not to the one before or after it.
+        const double height = m_book.layout.pageHeight;
+        return Point{p.x(), page * height + std::clamp(p.y(), 0.0, height - 0.01)};
+    }
+    return std::nullopt;
 }
 
 void ScoreView::updateLayout()
 {
-    m_layout = layoutScore(m_controller->editor().score(), std::max(50.0, width() / space()));
+    const Score& score = m_controller->editor().score();
+    const PrintScreen::Format format = m_controller->paper().scoreFormat();
+    if (m_laidOut && m_laidOut->isSameVersion(score) && m_format == format)
+        return;
+    m_book = m_controller->paper().scoreBook(score);
+    m_laidOut = score;
+    m_format = format;
 }
 
 void ScoreView::refresh()
@@ -68,36 +122,52 @@ void ScoreView::refresh()
             m_playTimer.start();
     } else {
         m_playTimer.stop();
-        showSystem(m_layout.systemOf(std::min(doc.cursor.bar, doc.score.barCount() - 1)));
+        showPlace(layout().systemOf(std::min(doc.cursor.bar, doc.score.barCount() - 1)), doc.staff, layout().xAt(doc.cursor));
     }
     updatePlayMarker();
     update();
 }
 
-void ScoreView::scrollTo(double top)
+void ScoreView::scrollTo(QPointF corner)
 {
-    const double limit = std::max(0.0, m_layout.height - height() / space());
-    const double scroll = std::clamp(top, 0.0, limit);
-    if (scroll == m_scroll)
-        return;
-    m_scroll = scroll;
-    update();
+    const QSizeF all = content();
+    const QPointF to(std::round(std::clamp(corner.x(), 0.0, std::max(0.0, all.width() - width()))),
+                     std::round(std::clamp(corner.y(), 0.0, std::max(0.0, all.height() - height()))));
+    if (to != m_scroll) {
+        m_scroll = to;
+        update();
+    }
+    Q_EMIT scrollChanged(); // the size may be different
 }
 
-void ScoreView::showSystem(int system)
+void ScoreView::showPlace(int index, int staff, double x)
 {
-    if (system < 0)
+    if (index < 0)
         return;
-    const System& s = m_layout.systems[system];
-    const double visible = height() / space();
-    const double from = std::min(s.top - 5, s.highest - 1);
-    const double to = std::max(s.bottom + 5, s.lowest + 1);
-    if (from < m_scroll)
-        scrollTo(from);
-    else if (to > m_scroll + visible)
-        scrollTo(std::min(from, to - visible));
-    else
-        scrollTo(m_scroll); // the score may have become shorter
+    const System& s = layout().systems[size_t(index)];
+    const int page = pageAt(s.top);
+    const auto down = [&](double y) { return pageStart(page).y() + (y - page * layout().pageHeight) * space() + m_scroll.y(); };
+    const auto fit = [](double now, double from, double to, double size) {
+        if (from < now || to - from > size)
+            return from;
+        return to > now + size ? to - size : now;
+    };
+    // The first line of a page comes with the top of the paper and what is written there.
+    const bool isFirst = index == 0 || pageAt(layout().systems[size_t(index) - 1].top) != page;
+    double from = isFirst ? pageRect(page).top() + m_scroll.y() - deskMargin : down(std::min(s.top - 5, s.highest - 1));
+    const double to = down(std::max(s.bottom + 5, s.lowest + 1));
+    if (to - from > height())
+        from = down(std::min(s.top - 5, s.highest - 1));
+    double top = fit(m_scroll.y(), from, to, height());
+    if (to - from > height()) {
+        const double line = s.staffTops[size_t(staff)];
+        top = fit(m_scroll.y(), down(line - 6), down(line + 10), height());
+    }
+    const double sheet = pageRect(page).left() + m_scroll.x() - deskMargin;
+    const double at = pageStart(page).x() + x * space() + m_scroll.x();
+    // Near the start of a line, the clef and the names come into view too.
+    const double left = at - sheet < width() * 0.8 ? sheet : at - 8 * space();
+    scrollTo({fit(m_scroll.x(), left, at + 8 * space(), width()), top});
 }
 
 void ScoreView::updatePlayMarker()
@@ -105,11 +175,12 @@ void ScoreView::updatePlayMarker()
     QRectF marker;
     if (m_controller && m_controller->playing()) {
         const Moment at = m_controller->playPosition();
-        const int system = m_layout.systemOf(at.bar);
-        showSystem(system);
-        const System& s = m_layout.systems[system];
-        marker = QRectF(m_layout.xAt(at), s.top - 1.5 - m_scroll, 0.25, s.bottom - s.top + 3);
-        marker = QRectF(marker.topLeft() * space(), marker.size() * space());
+        const int system = layout().systemOf(at.bar);
+        const double x = layout().xAt(at);
+        showPlace(system, m_controller->editor().doc.staff, x);
+        const System& s = layout().systems[size_t(system)];
+        const QPointF top = toItem({x, s.top}) - QPointF(0, 1.5 * space());
+        marker = QRectF(top, QSizeF(0.25, s.bottom - s.top + 3) * space());
     }
     if (marker == m_playMarker)
         return;
@@ -119,18 +190,36 @@ void ScoreView::updatePlayMarker()
 
 void ScoreView::paint(QPainter* painter)
 {
-    if (!m_controller)
+    if (!m_controller || m_book.layout.pageHeight <= 0)
         return;
-    painter->scale(space(), space());
-    painter->translate(0, -m_scroll);
-    painter->setRenderHint(QPainter::Antialiasing);
-    paintSelection(*painter);
-    paintCursor(*painter);
-    paintLayout(*painter, m_layout, {m_ink, {m_voice2Color, m_voice3Color, m_voice4Color, m_warningColor}});
-    paintNextNote(*painter);
+    for (int page = 0; page < layout().pages; ++page) {
+        const QRectF sheet = pageRect(page);
+        if (sheet.bottom() < 0 || sheet.top() > height())
+            continue;
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        painter->fillRect(sheet.translated(3, 3), QColor(0, 0, 0, 28));
+        painter->fillRect(sheet, m_paper);
+        painter->setPen(m_edge);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(sheet);
+        painter->save();
+        painter->setClipRect(sheet);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->translate(pageStart(page));
+        painter->scale(space(), space());
+        painter->save();
+        painter->translate(0, -page * layout().pageHeight);
+        paintSelection(*painter, page);
+        paintCursor(*painter, page);
+        painter->restore();
+        paintPage(*painter, layout(), page, {m_ink, {m_voice2Color, m_voice3Color, m_voice4Color, m_warningColor}});
+        painter->translate(0, -page * layout().pageHeight);
+        paintNextNote(*painter, page);
+        painter->restore();
+    }
 }
 
-void ScoreView::paintSelection(QPainter& painter) const
+void ScoreView::paintSelection(QPainter& painter, int page) const
 {
     const auto& selection = m_controller->editor().doc.selection;
     if (!selection)
@@ -139,34 +228,36 @@ void ScoreView::paintSelection(QPainter& painter) const
     fill.setAlpha(40);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
-    for (size_t i = 0; i < m_layout.systems.size(); ++i) {
-        const System& system = m_layout.systems[i];
+    for (size_t i = 0; i < layout().systems.size(); ++i) {
+        const System& system = layout().systems[i];
         const Moment first = std::max(selection->start, Moment{system.firstBar, 0});
         const Moment last = std::min(selection->end, Moment{system.lastBar + 1, 0});
-        if (first >= last)
+        if (first >= last || pageAt(system.top) != page)
             continue;
-        const double left = first.offset == Fraction(0) ? m_layout.barStart[first.bar] : m_layout.xAt(first) - 0.4;
-        const double right = last.offset == Fraction(0) ? m_layout.barEnd[last.bar - 1] : m_layout.xAt(last) - 0.4;
+        const double left = first.offset == Fraction(0) ? layout().barStart[first.bar] : layout().xAt(first) - 0.4;
+        const double right = last.offset == Fraction(0) ? layout().barEnd[last.bar - 1] : layout().xAt(last) - 0.4;
         const double top = system.staffTops[selection->staff] - 1.5;
         painter.drawRect(QRectF(left, top, right - left, system.staffTops[selection->lastStaff()] + 5.5 - top));
     }
 }
 
-void ScoreView::paintCursor(QPainter& painter) const
+void ScoreView::paintCursor(QPainter& painter, int page) const
 {
     const Editor& editor = m_controller->editor();
     const Moment at = editor.doc.cursor;
-    if (m_layout.systems.empty())
+    if (layout().systems.empty())
         return;
     // Nothing is there yet at the end of the score, or in a voice that is about to start.
     const bool atEnd = at.bar >= editor.score().barCount();
-    const Slot* slot = m_layout.slotAt(editor.doc.staff, at, editor.doc.voice);
+    const Slot* slot = layout().slotAt(editor.doc.staff, at, editor.doc.voice);
     const bool found = slot && slot->at == at;
-    const double top = m_layout.systems[size_t(m_layout.systemOf(at.bar))].staffTops[size_t(editor.doc.staff)];
-    const double left = found ? slot->x : m_layout.xAt(at);
+    const double top = layout().systems[size_t(layout().systemOf(at.bar))].staffTops[size_t(editor.doc.staff)];
+    if (pageAt(top) != page)
+        return;
+    const double left = found ? slot->x : layout().xAt(at);
     if (editor.mode == Mode::Write) {
-        const double x = atEnd ? m_layout.barEnd.back() + 0.6
-            : at.offset == Fraction(0) ? std::min(left, m_layout.musicStart[at.bar] + 1.2) - 0.5
+        const double x = atEnd ? layout().barEnd.back() + 0.6
+            : at.offset == Fraction(0) ? std::min(left, layout().musicStart[at.bar] + 1.2) - 0.5
                                        : left - 0.5;
         painter.setPen(QPen(m_writeColor, 0.3));
         painter.drawLine(QPointF(x, top - 2), QPointF(x, top + 6));
@@ -195,8 +286,10 @@ std::optional<Layout::Hit> ScoreView::hitAt(QPointF position) const
 {
     // While writing, only the current voice counts.
     const bool writing = m_controller->writing();
-    return m_layout.hitTest({position.x() / space(), position.y() / space() + m_scroll},
-                            writing ? std::optional(m_controller->editor().doc.voice) : std::nullopt);
+    const auto place = toLayout(position);
+    if (!place)
+        return std::nullopt;
+    return layout().hitTest(*place, writing ? std::optional(m_controller->editor().doc.voice) : std::nullopt);
 }
 
 Moment ScoreView::writePlace(const Layout::Hit& hit) const
@@ -276,7 +369,7 @@ void ScoreView::hoverLeaveEvent(QHoverEvent*)
     update();
 }
 
-void ScoreView::paintNextNote(QPainter& painter) const
+void ScoreView::paintNextNote(QPainter& painter, int page) const
 {
     if (!m_pointer || !m_controller->writing() || m_controller->asking())
         return;
@@ -285,8 +378,10 @@ void ScoreView::paintNextNote(QPainter& painter) const
         return;
     const Moment at = writePlace(*hit);
     const NoteValue value = m_controller->editor().inputDuration.value;
-    const double x = m_layout.xAt(at);
-    const double top = m_layout.systems[size_t(m_layout.systemOf(at.bar))].staffTops[size_t(hit->staff)];
+    const double x = layout().xAt(at);
+    const double top = layout().systems[size_t(layout().systemOf(at.bar))].staffTops[size_t(hit->staff)];
+    if (pageAt(top) != page)
+        return;
     const double y = 2 - hit->fromMiddle * 0.5;
     Layout note;
     note.glyphs.push_back({value == NoteValue::Whole ? U'\uE0A2' : value == NoteValue::Half ? U'\uE0A3' : U'\uE0A4', {x, top + y}});
@@ -309,7 +404,12 @@ void ScoreView::wheelEvent(QWheelEvent* event)
         }
         return;
     }
-    scrollTo(m_scroll - event->angleDelta().y() / 120.0 * 6);
+    // With Shift, or with a wheel or touchpad that can, from left to right.
+    constexpr double pixelsPerStep = 60;
+    QPointF by = QPointF(event->angleDelta()) / 120 * pixelsPerStep;
+    if (event->modifiers().testFlag(Qt::ShiftModifier))
+        by = by.transposed();
+    scrollTo(m_scroll - by);
     updatePlayMarker();
 }
 

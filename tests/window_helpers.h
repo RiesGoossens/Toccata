@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QQuickItem>
 #include <QTemporaryDir>
+#include <vector>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
 
@@ -72,6 +73,16 @@ inline void click(QQuickWindow* window, const QString& text)
     QQuickItem* item = itemWithText(window->contentItem(), text);
     REQUIRE(item);
     QTest::mouseClick(window, Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
+}
+
+// Opens the menus with the mouse, and chooses the last.
+inline void chooseMenu(QQuickWindow* window, const std::vector<const char*>& path)
+{
+    for (const char* text : path) {
+        QTest::qWait(60);
+        click(window, QString::fromLatin1(text));
+    }
+    QTest::qWait(60);
 }
 
 struct App {

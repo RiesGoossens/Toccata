@@ -69,7 +69,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: Theme.px(8)
             Text {
-                height: Theme.px(28)
+                height: Theme.px(30)
                 rightPadding: Theme.px(16)
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Keys")
@@ -140,7 +140,7 @@ Rectangle {
                 readonly property bool isCurrent: ListView.isCurrentItem
                 readonly property bool startsSection: index === 0 || page.rows[index - 1]?.section !== modelData.section
                 width: list.width - Theme.px(12)
-                height: Theme.px(startsSection ? 62 : 30)
+                height: Theme.px(startsSection ? 70 : 36)
 
                 Accessible.role: Accessible.ListItem
                 Accessible.name: modelData.title + ", " + (modelData.keys.map(k => k.text).join(", ") || qsTr("no key"))
@@ -158,9 +158,16 @@ Rectangle {
                     id: row
                     anchors.bottom: parent.bottom
                     width: parent.width
-                    height: Theme.px(30)
-                    radius: 4
+                    height: Theme.px(36)
+                    radius: entry.isCurrent ? 4 : 0
                     color: entry.isCurrent ? Theme.chosen : "transparent"
+                    Rectangle {
+                        visible: !entry.isCurrent
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: Theme.edge
+                    }
                 }
                 MouseArea {
                     anchors.fill: row

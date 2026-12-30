@@ -12,6 +12,7 @@ namespace {
 
 constexpr int zooms[] = {50, 60, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300};
 constexpr int sizes[] = {100, 110, 125, 150, 175, 200};
+constexpr const char* themes[] = {"system", "light", "dark"};
 
 template <typename Steps>
 int step(const Steps& steps, int now, int by)
@@ -36,6 +37,16 @@ Appearance::Appearance(const QString& folder) : m_file(folder + QStringLiteral("
     m_zoom = known(zooms, settings.value(QStringLiteral("zoom"), 100).toInt());
     m_size = known(sizes, settings.value(QStringLiteral("size"), 100).toInt());
     m_keypad = settings.value(QStringLiteral("keypad"), false).toBool();
+    if (settings.contains(QStringLiteral("keypadPlace")))
+        m_keypadPlace = settings.value(QStringLiteral("keypadPlace")).toPoint();
+    m_whitePaper = settings.value(QStringLiteral("whitePaper"), false).toBool();
+    const QString theme = settings.value(QStringLiteral("theme")).toString();
+    for (const Theme t : {System, Light, Dark}) {
+        if (theme == QLatin1String(themes[t]))
+            m_theme = t;
+    }
+    tellSystem();
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Appearance::changed);
     // Follows the system until the user chooses.
     const bool system = QGuiApplication::styleHints()->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast;
     m_highContrast = settings.value(QStringLiteral("highContrast"), system).toBool();
@@ -65,6 +76,39 @@ void Appearance::setHighContrast(bool on)
 {
     m_highContrast = on;
     store("highContrast", on);
+}
+
+bool Appearance::dark() const
+{
+    return m_theme == Dark || (m_theme == System && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+}
+
+// So that the title bar and the file dialogs match.
+void Appearance::tellSystem() const
+{
+    if (m_theme == System)
+        QGuiApplication::styleHints()->unsetColorScheme();
+    else
+        QGuiApplication::styleHints()->setColorScheme(m_theme == Dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+}
+
+void Appearance::setTheme(Theme theme)
+{
+    m_theme = theme;
+    tellSystem();
+    store("theme", QLatin1String(themes[theme]));
+}
+
+void Appearance::setWhitePaper(bool white)
+{
+    m_whitePaper = white;
+    store("whitePaper", white);
+}
+
+void Appearance::setKeypadPlace(QPoint place)
+{
+    m_keypadPlace = place;
+    store("keypadPlace", place);
 }
 
 void Appearance::setKeypad(bool open)

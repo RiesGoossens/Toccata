@@ -34,8 +34,8 @@ Rectangle {
             app.runAction(items[index].action)
     }
 
-    width: Math.min(Theme.px(560), parent.width - 40)
-    height: Math.min(content.implicitHeight + Theme.px(24), parent.height - y - 20)
+    width: Math.min(Theme.px(620), parent.width - 40)
+    height: Math.min(content.implicitHeight + Theme.px(12) + footer.height, parent.height - y - 20)
     radius: 8
     color: Theme.paper
     border.color: Theme.accent
@@ -50,6 +50,7 @@ Rectangle {
         id: content
         anchors.fill: parent
         anchors.margins: Theme.px(12)
+        anchors.bottomMargin: footer.height
         spacing: Theme.px(8)
 
         SearchBox {
@@ -73,7 +74,7 @@ Rectangle {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitHeight: Theme.px(30) * Math.min(12, Math.max(1, finder.items.length))
+            implicitHeight: Theme.px(34) * Math.min(12, Math.max(1, finder.items.length))
             clip: true
             model: finder.items
             highlightMoveDuration: 0
@@ -84,8 +85,8 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: list.width
-                height: Theme.px(30)
-                radius: 4
+                height: Theme.px(34)
+                radius: Theme.px(5)
                 color: ListView.isCurrentItem ? Theme.chosen : "transparent"
 
                 Accessible.role: Accessible.ListItem
@@ -111,6 +112,12 @@ Rectangle {
                         horizontalAlignment: Text.AlignRight
                         font.pixelSize: Theme.px(12)
                     }
+                    Text {
+                        visible: entry.modelData.keys.length === 0 && !entry.modelData.reason
+                        text: qsTr("no key yet")
+                        color: Theme.quiet
+                        font.pixelSize: Theme.px(12)
+                    }
                     Repeater {
                         model: entry.modelData.keys
                         KeyCap {
@@ -130,6 +137,30 @@ Rectangle {
             text: qsTr("No command matches.")
             color: Theme.error
             font.pixelSize: Theme.px(13)
+        }
+    }
+
+    Rectangle {
+        id: footer
+        x: 2
+        y: parent.height - height - 2
+        width: parent.width - 4
+        height: Theme.px(36)
+        radius: 6
+        color: Theme.toolbar
+        Row {
+            x: Theme.px(18)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.px(16)
+            Repeater {
+                model: [["↑ ↓", qsTr("Choose")], ["Enter", qsTr("Run")], ["Esc", qsTr("Close")]]
+                Row {
+                    required property var modelData
+                    spacing: Theme.px(6)
+                    KeyCap { text: parent.modelData[0] }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[1]; color: Theme.quiet; font.pixelSize: Theme.px(12) }
+                }
+            }
         }
     }
 }

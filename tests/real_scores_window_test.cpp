@@ -145,7 +145,7 @@ TEST_CASE("The mouse picks a voice and an instrument", "[real]")
 
     const auto* view = window->findChild<ScoreView*>();
     REQUIRE(view);
-    const Layout layout = layoutScore(app.c().editor().score(), view->width() / view->space());
+    const Layout& layout = view->layout();
     const Slot* low = layout.slotAt(0, {0, {3, 4}}, 1);
     REQUIRE(low);
     QTest::mouseClick(window, Qt::LeftButton, {},
@@ -164,8 +164,6 @@ TEST_CASE("The mouse picks a voice and an instrument", "[real]")
     app.keys.type("i5c"); // the score has the keyboard
     CHECK(app.part(1).find("/4") != std::string::npos);
 
-    click(window, QStringLiteral("Menu"));
-    QTest::qWait(50);
-    click(window, QStringLiteral("Concert pitch on or off\tCtrl+Shift+C"));
+    chooseMenu(window, {"&View", "Concert pitch"});
     CHECK(app.c().editor().score().concertPitch);
 }

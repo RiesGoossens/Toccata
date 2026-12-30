@@ -10,11 +10,11 @@ Rectangle {
     signal clicked
 
     implicitWidth: label.implicitWidth + Theme.px(20)
-    implicitHeight: Theme.px(28)
-    radius: Theme.px(4)
+    implicitHeight: Theme.px(30)
+    radius: Theme.px(6)
     opacity: enabled ? 1 : 0.5
     color: chosen || mouse.containsMouse ? Theme.chosen : Theme.cap
-    border.color: activeFocus ? Theme.accent : Theme.edge
+    border.color: activeFocus || chosen ? Theme.accent : Theme.capEdge
     border.width: activeFocus ? 2 : 1
     activeFocusOnTab: true
 

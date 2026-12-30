@@ -1,6 +1,7 @@
 // The second milestone in the real window: new score, saving, crash recovery, and the mouse.
 #include "helpers.h"
 #include "layout/layout.h"
+#include "app/scoreview.h"
 #include "window_helpers.h"
 
 #include <QCoreApplication>
@@ -320,8 +321,9 @@ TEST_CASE("Hints and the menu work with the mouse", "[safe]")
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4"));
     Typist(window).type("b"); // the score still has the keyboard
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4 B4/4"));
-    click(QStringLiteral("Menu"));
-    CHECK(QTest::qWaitFor([&] { return withText(window->contentItem(), QStringLiteral("New score\tCtrl+N")) != nullptr; }));
+    click(QStringLiteral("&File"));
+    CHECK(QTest::qWaitFor([&] { return withText(window->contentItem(), QStringLiteral("New score")) != nullptr; }));
+    QTest::qWait(50);
     save(window, "8-menu.png");
 }
 
@@ -370,11 +372,13 @@ TEST_CASE("Selecting and writing with the mouse", "[safe]")
     Typist keys(window);
     keys.type("i5cdef7g");
     keys.press(Qt::Key_Escape);
-    const double scale = 8; // pixels per staff space
+    const auto* view = window->findChild<ScoreView*>();
+    REQUIRE(view);
+    CHECK(view->space() == 8); // at 100%, with the usual staff of 6 mm
     const auto pixels = [&](int staff, Moment at, double y) {
-        const Layout l = layoutScore(editor.score(), window->width() / scale);
+        const Layout& l = view->layout();
         const Slot* slot = l.slotAt(staff, at);
-        return QPointF((slot->at == at ? slot->x : l.xAt(at)) + 0.7, slot->top + y) * scale;
+        return view->mapToScene(view->toItem({(slot->at == at ? slot->x : l.xAt(at)) + 0.7, slot->top + y}));
     };
 
     QTest::mouseClick(window, Qt::LeftButton, {}, pixels(0, {0, {1, 4}}, 1).toPoint());

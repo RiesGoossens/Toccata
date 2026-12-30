@@ -7,9 +7,9 @@
 | 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
 | 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 (fed885c) |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | Done, version 0.5.0 |
-| 6 | **Interface redesign** (new, below) | Not started, not a priority |
+| 6 | **Interface redesign** (below) | Done, version 0.6.0 |
 | 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
-| 7 | **Later list** (was 6): linked parts, pickup bars, repeats, clef changes, grace notes and ornaments (all of which MusicXML import leaves out for now), multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+| 7 | **Later list** (was 6): score tabs, linked parts, pickup bars, repeats, clef changes, grace notes and ornaments (all of which MusicXML import leaves out for now), multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
 
@@ -82,11 +82,16 @@ Until then, milestones 4 and 5 add their commands to the action catalogue as usu
 - PDF output is the same in every theme.
 - All earlier tests on Linux and Windows, plus screenshots next to the mockups.
 
+## What you decided (30 December 2026)
+
+- Page view replaces the continuous view, so there is no selector.
+- The rewind button is in 0.6.0.
+- Score tabs are not in 0.6.0. You like the idea, so they are on the later list.
+- New installations follow Windows, and Dark starts with dark score paper (the defaults below).
+
 ## Not approved: ask before building
 
 - **Score tabs.** The app holds one score at a time, so this affects saving, recovery and closing too. It is the largest item in the design.
-- **Rewind button.** Small, but a new command.
-- **"Page view" selector.** Only useful if you want to keep today's continuous view as a choice.
 - **Menu items that need new features**, and a "Change its key" shortcut (`Ctrl+Enter`) in the palette.
 - **Instrument names under recent files.** The app shows the folder now.
 - **Table layout for key settings** with a column per mode, as in the mockup. The app now groups by mode.

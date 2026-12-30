@@ -154,8 +154,7 @@ TEST_CASE("Keys are changed with the mouse", "[keys]")
     QTemporaryDir folder;
     App app(folder);
     QQuickWindow* window = app.window.window();
-    click(window, QStringLiteral("Menu"));
-    click(window, QStringLiteral("Change keys\tCtrl+,"));
+    chooseMenu(window, {"&Tools", "Change keys"});
     REQUIRE(app.c().overlay() == Controller::KeysOverlay);
     app.keys.type("jump");
     click(window, QStringLiteral("G"));
@@ -292,7 +291,11 @@ TEST_CASE("The Keypad shows and does what the number pad does", "[keys]")
     CHECK(cell("Num5")[QStringLiteral("other")] == QStringLiteral("5"));
     app.keys.type("c");
     save(window, "15-keypad.png");
-    click(window, QStringLiteral("4")); // the number in the corner of the eighth note
+    QQuickWindow* pad = window->findChild<QQuickWindow*>(QStringLiteral("keypad"));
+    REQUIRE(pad);
+    CHECK(pad->isVisible());
+    save(pad, "15-keypad-window.png");
+    click(pad, QStringLiteral("4")); // the number in the corner of the eighth note
     app.keys.type("d");
     CHECK(app.part().starts_with("C5/2 D5/8"));
     app.keys.press(Qt::Key_Escape);
@@ -380,21 +383,42 @@ TEST_CASE("Text stands out enough from what is behind it", "[keys]")
     QQmlEngine& engine = app.window.engine();
     QObject* theme = engine.singletonInstance<QObject*>(qmlTypeId("Toccata", 1, 0, "Theme"));
     REQUIRE(theme);
-    for (const bool high : {false, true}) {
+    struct Look {
+        const char* name;
+        Appearance::Theme theme;
+        bool whitePaper;
+        bool high;
+    };
+    for (const Look& look : {Look{"light", Appearance::Light, false, false}, Look{"dark", Appearance::Dark, false, false},
+                             Look{"dark, white paper", Appearance::Dark, true, false}, Look{"high contrast", Appearance::Light, false, true},
+                             Look{"high contrast, dark", Appearance::Dark, true, true}}) {
+        INFO(look.name);
+        const bool high = look.high;
+        app.window.controller().viewPointer()->setTheme(look.theme);
+        app.window.controller().viewPointer()->setWhitePaper(look.whitePaper);
         app.window.controller().viewPointer()->setHighContrast(high);
+        CHECK(theme->property("dark").toBool() == (look.theme == Appearance::Dark));
         REQUIRE(theme->property("highContrast").toBool() == high);
         const auto color = [&](const char* name) { return theme->property(name).value<QColor>(); };
         const double least = high ? 7 : 4.5; // WCAG AAA and AA
         for (const char* text : {"ink", "quiet"}) {
-            for (const char* behind : {"paper", "chosen", "cap"}) {
+            for (const char* behind : {"paper", "chosen", "chosenWrite", "cap", "toolbar"}) {
                 INFO(high << " " << text << " on " << behind);
                 CHECK(contrast(color(text), color(behind)) >= least);
             }
         }
-        for (const char* text : {"accent", "error", "edit", "write", "play", "music"}) {
-            INFO(high << " " << text);
-            CHECK(contrast(color(text), color("paper")) >= least);
+        for (const char* text : {"accent", "error", "play"}) {
+            for (const char* behind : {"paper", "toolbar"}) {
+                INFO(text << " on " << behind);
+                CHECK(contrast(color(text), color(behind)) >= least);
+            }
         }
+        for (const char* text : {"music", "scoreEdit", "scoreWrite", "scorePlay", "voice2", "voice3", "voice4", "outOfRange"}) {
+            INFO(text << " on the score");
+            CHECK(contrast(color(text), color("scorePaper")) >= least);
+        }
+        for (const char* shape : {"editLine", "writeLine"}) // lines and borders
+            CHECK(contrast(color(shape), color("toolbar")) >= 3);
         for (const char* badge : {"edit", "write"})
             CHECK(contrast(color("onBadge"), color(badge)) >= least);
     }
@@ -435,6 +459,10 @@ TEST_CASE("A screen reader hears what happens and finds a name for everything", 
     CHECK(heard(QStringLiteral("Repeated 1 bar")));
     app.keys.press(Qt::Key_F2);
     names("score");
+    int inKeypad = 0;
+    checkNames(QAccessible::queryAccessibleInterface(app.window.window()->findChild<QQuickWindow*>(QStringLiteral("keypad"))), inKeypad);
+    CHECK(inKeypad > 10);
+    CHECK(problems.isEmpty());
     app.keys.press(Qt::Key_K, Qt::ControlModifier);
     app.keys.type("transp");
     CHECK(heard(QStringLiteral("Transpose by an interval or to a key, T")));

@@ -50,7 +50,13 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(toccata::Appearance* view READ viewPointer CONSTANT)
     Q_PROPERTY(QVariantList keypad READ keypad NOTIFY changed)
     Q_PROPERTY(int keypadPage READ keypadPage NOTIFY changed)
-    Q_PROPERTY(QVariantList menu READ menu NOTIFY changed)
+    Q_PROPERTY(QString keypadKey READ keypadKey NOTIFY changed)
+    Q_PROPERTY(QVariantList menus READ menus CONSTANT)
+    Q_PROPERTY(bool menuOpen MEMBER m_menuOpen NOTIFY menuOpenChanged) // told by the window
+    Q_PROPERTY(QVariantList zoomMenu READ zoomMenu CONSTANT)
+    Q_PROPERTY(QVariantMap bar READ bar NOTIFY changed)
+    Q_PROPERTY(QVariantList noteBar READ noteBar NOTIFY changed)
+    Q_PROPERTY(QVariantList startKeys READ startKeys NOTIFY changed)
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(QVariantMap choice READ choice NOTIFY changed)
     Q_PROPERTY(QVariantList startItems READ startItems NOTIFY startItemsChanged)
@@ -112,14 +118,26 @@ public:
     Overlay overlay() const { return m_overlay; }
     KeyScreen* keys() { return &m_keys; }
     PrintScreen* printScreen() { return &m_print; }
+    const PrintScreen& paper() const { return m_print; }
     const Appearance& view() const { return m_view; }
     Appearance* viewPointer() { return &m_view; }
     // The keys of the number pad and what they do now, as {key, symbol, text, title, other, on, row,
     // column, rows, columns}. Empty while it is closed.
     QVariantList keypad() const;
     int keypadPage() const { return m_input.keypadPage(); }
-    // The menu's items, as {action, title, keys}.
-    QVariantList menu() const;
+    QString keypadKey() const { return keyFor("app.keypad"); }
+    // The menu bar, as {title, items}. An item is {place} for menuItem(), {title, items} for a menu of
+    // its own, or empty for a line.
+    QVariantList menus() const;
+    QVariantList zoomMenu() const;
+    // What a menu item is now, as {action, title, keys, reason, checkable, checked}.
+    Q_INVOKABLE QVariantMap menuItem(int place) const;
+    // The toolbars: by name for files and playback, and in order for notes. As {action, title, keys,
+    // reason, on}, and for notes also {symbol, text, line}: `line` starts a new group.
+    QVariantMap bar() const;
+    QVariantList noteBar() const;
+    // What else the start screen can do, as {action, title, keys}.
+    QVariantList startKeys() const;
 
     void ask(Choice choice);
     void notify(const QString& message, bool isError = false);
@@ -138,6 +156,10 @@ public:
     Q_INVOKABLE void runAction(int action); // in allActions()
     Q_INVOKABLE void runCommand(const QString& command);
     Q_INVOKABLE void closeOverlay();
+    // Where to put the Keypad, given its size and the main window: where it was left, if that is
+    // still on a screen, or else in the corner at the lower right.
+    Q_INVOKABLE QPoint keypadPlace(const QSize& size, const QRect& window) const;
+    Q_INVOKABLE void keypadMoved(const QPoint& place) { m_view.setKeypadPlace(place); }
     Q_INVOKABLE void answer(const QString& text);
     Q_INVOKABLE void answerChoice(const QVariant& value);
     Q_INVOKABLE void cancelQuestion();
@@ -174,6 +196,9 @@ Q_SIGNALS:
     // For screen readers: what just changed.
     void announce(const QString& text);
     void closeNow();
+    void menuWanted();
+    void menuOpenChanged();
+    void keypadCornerWanted();
 
 protected:
     void timerEvent(QTimerEvent*) override;
@@ -197,9 +222,21 @@ private:
     void zoom(int by) override;
     void resizeInterface(int by) override;
     void toggleContrast() override;
+    void chooseTheme(const std::string& name) override;
+    void togglePaper() override;
+    void openMenu() override { Q_EMIT menuWanted(); }
+    void moveKeypad() override;
 
     // Whether a command makes sense on the page that is open.
     bool worksHere(const std::string& command) const;
+    // What the interface shows for a command: {action, title, keys, reason}.
+    QVariantMap describe(const std::string& command, const Args& args = {}) const;
+    // How a key of the number pad or a button looks: its symbol, and whether it is on now.
+    struct Face {
+        int symbol = 0;
+        bool on = false;
+    };
+    Face faceOf(const toccata::Action& action) const;
     // The best key for an action, for people, or an empty string.
     QString keyFor(const std::string& command, const Args& args = {}) const;
     void speak();
@@ -229,6 +266,8 @@ private:
     QString m_spoken; // the last position that was announced
     bool m_spokenWriting = false;
     int m_timer = 0;
+    bool m_menuOpen = false;
+    bool m_altAlone = false; // Alt went down and nothing else happened since
 
     Page m_page = StartPage;
     bool m_hasScore = false;

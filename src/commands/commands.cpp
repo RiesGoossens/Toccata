@@ -1250,6 +1250,18 @@ Result togglePlayback(Editor& e, const Args&)
     return error.empty() ? Result{} : Result::fail(error);
 }
 
+Result rewind(Editor& e, const Args&)
+{
+    const bool playing = e.transport && e.transport->isPlaying();
+    if (playing)
+        e.transport->stop();
+    moveCursor(e, {0, 0});
+    if (!playing)
+        return {};
+    const std::string error = e.transport->play(e.score(), {0, 0});
+    return error.empty() ? Result{} : Result::fail(error);
+}
+
 // A step undone in edit mode may have been made in write mode, where the cursor can sit after the last note.
 Result restore(Editor& e, bool ok)
 {
@@ -1295,6 +1307,14 @@ auto windowCommand(void (WindowActions::*action)(int))
         (e.window->*action)(args.number("by").value_or(1));
         return Result{};
     };
+}
+
+Result chooseTheme(Editor& e, const Args& args)
+{
+    if (!e.window)
+        return Result::fail("There is no window.");
+    e.window->chooseTheme(args.text("name"));
+    return {};
 }
 
 std::string notWriteMode(const Editor& e)
@@ -1443,7 +1463,12 @@ CommandRegistry::CommandRegistry()
         {"view.zoom", "Zoom", K::App, windowCommand(&WindowActions::zoom)},
         {"view.size", "Size of the interface", K::App, windowCommand(&WindowActions::resizeInterface)},
         {"view.contrast", "High contrast", K::App, windowCommand(&WindowActions::toggleContrast)},
+        {"view.theme", "Theme", K::App, chooseTheme},
+        {"view.paper", "White or dark score paper", K::App, windowCommand(&WindowActions::togglePaper)},
+        {"app.menu", "Open the menu bar", K::App, windowCommand(&WindowActions::openMenu)},
+        {"app.keypadMove", "Move the Keypad to another corner", K::App, windowCommand(&WindowActions::moveKeypad)},
         {"play.toggle", "Play or stop", K::App, togglePlayback},
+        {"play.rewind", "Go to the start", K::Navigate, rewind},
     };
 }
 

@@ -228,7 +228,7 @@ Rectangle {
                 id: desk
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: Theme.cap
+                color: Theme.desk
                 radius: 4
 
                 PagePreview {
