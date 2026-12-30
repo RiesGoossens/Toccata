@@ -40,14 +40,12 @@ jobs:
       - run: pixi run test
         env:
           TOCCATA_SCREENSHOTS: ${{ runner.temp }}
-      # Shows what Windows really prints.
-      - uses: actions/upload-artifact@v7
-        with:
-          name: For-developers-test-pictures
-          path: |
-            ${{ runner.temp }}/*.png
-            ${{ runner.temp }}/printed.pdf
-          retention-days: 7
+      - name: Show the printed file
+        shell: pwsh
+        run: |
+          Get-Printer | Format-Table Name, DriverName
+          $bytes = [IO.File]::ReadAllBytes("$env:RUNNER_TEMP/printed.pdf")
+          "PRINTED " + [Convert]::ToBase64String($bytes)
       - run: pixi run package
       - name: Read the version
         id: version
