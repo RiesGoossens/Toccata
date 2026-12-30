@@ -83,7 +83,7 @@ Rectangle {
                     Column {
                         id: column
                         required property var modelData
-                        width: (sheet.width - Theme.px(12) - (page.columns.length - 1) * lines.spacing) / page.columns.length
+                        width: Math.floor((sheet.width - Theme.px(12) - (page.columns.length - 1) * lines.spacing) / page.columns.length)
                         Repeater {
                             model: column.modelData
                             Item {
