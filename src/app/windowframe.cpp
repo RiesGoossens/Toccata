@@ -123,7 +123,8 @@ bool WindowFrame::nativeEventFilter(const QByteArray&, void* message, qintptr* r
         const int edge = topEdge(msg.hwnd);
         if (at.y < edge / 2 && !IsZoomed(msg.hwnd) && m_window->visibility() != QWindow::FullScreen && part != Close)
             part = at.x < edge ? TopLeftCorner : at.x >= inside.right - edge ? TopRightCorner : TopEdge;
-        *result = codes[part];
+        if (result)
+            *result = codes[part];
         return true;
     }
     case WM_NCMOUSEMOVE: {
@@ -142,8 +143,9 @@ bool WindowFrame::nativeEventFilter(const QByteArray&, void* message, qintptr* r
         set(m_pressed, buttonOf(msg.wParam));
         if (m_pressed == Nothing)
             return false;
-        *result = 0; // or Windows would draw its own old buttons
-        return true;
+        if (result) // messages from the queue have no answer
+            *result = 0;
+        return true; // or Windows would draw its own old buttons
     case WM_NCLBUTTONUP: {
         const Part released = buttonOf(msg.wParam);
         const Part before = m_pressed;
@@ -154,7 +156,8 @@ bool WindowFrame::nativeEventFilter(const QByteArray&, void* message, qintptr* r
             set(m_hovered, Nothing);
             press(released);
         }
-        *result = 0;
+        if (result)
+            *result = 0;
         return true;
     }
     case WM_SIZE:
