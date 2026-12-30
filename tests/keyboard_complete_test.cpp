@@ -402,12 +402,12 @@ TEST_CASE("Text stands out enough from what is behind it", "[keys]")
         const auto color = [&](const char* name) { return theme->property(name).value<QColor>(); };
         const double least = high ? 7 : 4.5; // WCAG AAA and AA
         for (const char* text : {"ink", "quiet"}) {
-            for (const char* behind : {"paper", "chosen", "chosenWrite", "cap", "toolbar"}) {
+            for (const char* behind : {"paper", "chosen", "chosenWrite", "cap", "toolbar", "track", "hover", "card"}) {
                 INFO(high << " " << text << " on " << behind);
                 CHECK(contrast(color(text), color(behind)) >= least);
             }
         }
-        for (const char* text : {"accent", "error", "play"}) {
+        for (const char* text : {"accent", "error", "play", "writeText"}) {
             for (const char* behind : {"paper", "toolbar"}) {
                 INFO(text << " on " << behind);
                 CHECK(contrast(color(text), color(behind)) >= least);
@@ -417,7 +417,7 @@ TEST_CASE("Text stands out enough from what is behind it", "[keys]")
             INFO(text << " on the score");
             CHECK(contrast(color(text), color("scorePaper")) >= least);
         }
-        for (const char* shape : {"editLine", "writeLine"}) // lines and borders
+        for (const char* shape : {"accent", "writeLine"}) // lines and borders
             CHECK(contrast(color(shape), color("toolbar")) >= 3);
         for (const char* badge : {"edit", "write"})
             CHECK(contrast(color("onBadge"), color(badge)) >= least);

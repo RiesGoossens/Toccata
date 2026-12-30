@@ -37,6 +37,7 @@ Appearance::Appearance(const QString& folder) : m_file(folder + QStringLiteral("
     m_zoom = known(zooms, settings.value(QStringLiteral("zoom"), 100).toInt());
     m_size = known(sizeSteps, settings.value(QStringLiteral("size"), 100).toInt());
     m_keypad = settings.value(QStringLiteral("keypad"), false).toBool();
+    m_buttonKeys = settings.value(QStringLiteral("buttonKeys"), true).toBool();
     if (settings.contains(QStringLiteral("keypadPlace")))
         m_keypadPlace = settings.value(QStringLiteral("keypadPlace")).toPoint();
     m_whitePaper = settings.value(QStringLiteral("whitePaper"), true).toBool();
@@ -123,6 +124,12 @@ void Appearance::setKeypad(bool open)
 {
     m_keypad = open;
     store("keypad", open);
+}
+
+void Appearance::setButtonKeys(bool shown)
+{
+    m_buttonKeys = shown;
+    store("buttonKeys", shown);
 }
 
 } // namespace toccata

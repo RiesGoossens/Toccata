@@ -1,12 +1,13 @@
 pragma Singleton
 import QtQuick
 
-// Colours and sizes of the whole interface. The app sets the first four.
+// Colours and sizes of the whole interface. The app sets the first five.
 QtObject {
     property bool highContrast: false
     property bool dark: false
     property bool darkPaper: false
     property real size: 1
+    property bool buttonKeys: true // below the buttons of the toolbars
 
     function px(n) { return Math.round(n * size) }
 
@@ -20,14 +21,15 @@ QtObject {
     readonly property color card: pick("#ffffff", "#2b2b2b", "#000000")
     readonly property color cardEdge: pick("#e5e5e5", "#3a3a3a", "#b0b0b0")
     readonly property color hover: pick("#e9e9e9", "#383838", "#0b3a66")
-    readonly property color toolbar: pick("#f3f4f6", "#2f3238", "#000000")
-    readonly property color tabs: pick("#dfe2e7", "#1f2126", "#000000") // behind the open scores
+    readonly property color toolbar: pick("#fafbfc", "#26282d", "#000000")
+    readonly property color tabs: pick("#e6e9ed", "#1c1e22", "#000000") // behind the open scores
     readonly property color desk: pick("#c9cdd3", "#141518", "#000000")
     readonly property color ink: pick("#1f2328", "#e8eaed", "#ffffff")
     readonly property color quiet: pick("#57606a", "#b4bbc5", "#e6e6e6")
     readonly property color edge: pick("#d1d9e0", "#4a4f58", "#b0b0b0")
-    readonly property color cap: pick("#ffffff", "#282a30", "#202020") // keys and buttons
+    readonly property color cap: pick("#ffffff", "#33363d", "#202020") // keys and buttons
     readonly property color capEdge: pick("#bcc5cf", "#5f6672", "#b0b0b0")
+    readonly property color track: pick("#e6e9ed", "#17181b", "#000000") // what a switch slides in
     readonly property color chosen: pick("#dbe9f8", "#1d3f63", "#0b3a66")
     readonly property color chosenWrite: pick("#fbe3d6", "#5a3018", "#5a3400")
     readonly property color accent: pick("#005ab5", "#7cbcf8", "#ffd60a")
@@ -36,8 +38,8 @@ QtObject {
     // The mode: a badge with `onBadge` on it, and lines.
     readonly property color edit: pick("#005ab5", "#1a6fc9", "#8ecbff")
     readonly property color write: pick("#b84700", "#c14c00", "#ffb45c")
-    readonly property color editLine: pick("#005ab5", "#5aa2ee", "#8ecbff")
     readonly property color writeLine: pick("#b84700", "#f0824a", "#ffb45c")
+    readonly property color writeText: pick("#a84100", "#ffa06b", "#ffb45c")
     readonly property color onBadge: pick("#ffffff", "#ffffff", "#000000")
 
     readonly property color scorePaper: onScore("#ffffff", "#1c1c1c", "#000000")

@@ -204,11 +204,11 @@ QVariantMap Controller::bar() const
 {
     QVariantMap out;
     for (const char* command : {"file.new", "file.open", "file.save", "edit.undo", "edit.redo", "play.rewind", "play.toggle", "tempo.set",
-                                "app.palette", "app.keypad"})
+                                "app.palette", "app.keypad", "app.cheatSheet", "select.start", "music.copy", "music.paste", "music.delete",
+                                "music.repeat", "edit.again", "music.send", "music.transpose", "cursor.goto", "key.set", "time.set", "lyrics.set"})
         out[QString::fromLatin1(command).replace(u'.', u'_')] = describe(command);
-    QVariantMap write = describe(writing() ? "mode.edit" : "mode.write");
-    write[QStringLiteral("on")] = writing();
-    out[QStringLiteral("write")] = write;
+    // The switch between the modes. The mode you are in has no action.
+    out[QStringLiteral("mode")] = describe(writing() ? "mode.edit" : "mode.write");
     const int last = m_editor.score().barCount() - 1;
     out[QStringLiteral("tempo")] = QString::number(std::lround(m_editor.score().tempoAt(std::min(m_editor.currentMoment().bar, last))));
     out[QStringLiteral("zoom")] = tr("%1%").arg(std::lround(m_view.zoom() * 100));
@@ -228,9 +228,9 @@ QVariantList Controller::noteBar() const
         {"note.duration", "input.duration", {{"value", "thirtysecond"}}, "", true}, {"note.duration", "input.duration", {{"value", "sixteenth"}}},
         {"note.duration", "input.duration", {{"value", "eighth"}}}, {"note.duration", "input.duration", {{"value", "quarter"}}},
         {"note.duration", "input.duration", {{"value", "half"}}}, {"note.duration", "input.duration", {{"value", "whole"}}},
-        {"note.dot", "input.dot", {}}, {"note.tie", "note.enterTied", {}},
+        {"note.dot", "input.dot", {}}, {"note.tie", "note.enterTied", {}}, {"note.triplet", "input.triplet", {}, "3"}, {"note.makeRest", "note.rest", {}},
         {"note.accidental", "input.accidental", {{"alter", "-1"}}, "", true}, {"note.accidental", "input.accidental", {{"alter", "0"}}},
-        {"note.accidental", "input.accidental", {{"alter", "1"}}}, {"note.makeRest", "note.rest", {}, "Rest", true}};
+        {"note.accidental", "input.accidental", {{"alter", "1"}}}};
     QVariantList out;
     for (const Button& button : buttons) {
         QVariantMap entry = describe(writing() ? button.write : button.edit, button.args);
@@ -240,6 +240,25 @@ QVariantList Controller::noteBar() const
         entry[QStringLiteral("text")] = QString::fromLatin1(button.text);
         entry[QStringLiteral("line")] = button.line;
         out.append(entry);
+    }
+    return out;
+}
+
+QVariantList Controller::groupBar() const
+{
+    QVariantList out;
+    const KeyMap& keymap = m_input.keymap();
+    for (const auto& [start, label] : keymap.sequences()) {
+        // Only groups that work in both modes. The key for note lengths is on the note buttons.
+        const auto binding = std::ranges::find_if(keymap.all(), [&](const Binding& b) { return b.what().mode == "any" && b.keys.starts_with(start + " "); });
+        if (binding == keymap.all().end())
+            continue;
+        const bool marks = binding->what().command.starts_with("mark.");
+        out.append(QVariantMap{{QStringLiteral("key"), QString::fromStdString(start)},
+                               {QStringLiteral("keys"), QString::fromStdString(keysForDisplay(start))},
+                               {QStringLiteral("title"), QString::fromStdString(label)},
+                               {QStringLiteral("symbol"), marks ? 0xE52D : 0}, // mf
+                               {QStringLiteral("icon"), marks ? QString() : QStringLiteral("repeats")}});
     }
     return out;
 }

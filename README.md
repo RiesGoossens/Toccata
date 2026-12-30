@@ -28,7 +28,8 @@ What changed in each version is in the [list of changes](CHANGELOG.md).
 7. `Space` plays
 8. `Ctrl+S` saves
 
-The bar at the bottom of the window shows which keys you can press next. You can also click them.
+Each button at the top has its key below it. After a key that waits for another one, such as `;`, a card shows
+what can follow, and you can click those too. The line at the bottom tells what your keys did.
 
 ## Keys
 

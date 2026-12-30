@@ -1,6 +1,19 @@
 # What's new in Toccata
 
-The newest version is at the top. The keys are the standard ones; the bar at the bottom of the window shows yours.
+The newest version is at the top. The keys are the standard ones; the toolbars and `F1` show yours.
+
+## 0.8.0: A calmer window
+
+**New**
+- **Every button shows its key**, just below it. You can turn this off in the Preferences: **Keys on the toolbars**.
+- **A card with the next keys.** After a key that waits for another one, such as `;`, `/` or `D`, a card shows what can follow. It appears after a moment, so you don't see it when you know the keys, and it keeps away from the note you are on.
+- New buttons at the top: select, copy, paste, delete, repeat, do again, send, transpose, go to, triplet, markings, repeats, key, time, lyrics and all keys.
+- **One switch for Edit and Write**, at the left of the notes, with the key for the other mode beside it.
+
+**Changed**
+- The bottom of the window is one line. It tells what your keys did, what you will write and where you are. The list of keys that was there has moved to the buttons and the card.
+- New, rounded icons, all in one style. The heads of the notes in the toolbar and on the Keypad stand on one line.
+- Keys are drawn in a simpler way, with their text exactly in the middle.
 
 ## 0.7.0: Several scores at once, repeats and ornaments
 

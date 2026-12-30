@@ -195,6 +195,16 @@ void ScoreView::updatePlayMarker()
     Q_EMIT playMarkerChanged();
 }
 
+QRectF ScoreView::cursorArea() const
+{
+    if (!m_controller || layout().systems.empty())
+        return {};
+    const Document& doc = m_controller->editor().doc;
+    const System& system = layout().systems[size_t(layout().systemOf(doc.cursor.bar))];
+    const Point top{layout().xAt(doc.cursor), system.staffTops[size_t(doc.staff)]};
+    return {toItem(top) - QPointF(1, 3) * space(), QSizeF(4, 10) * space()};
+}
+
 void ScoreView::paint(QPainter* painter)
 {
     if (!m_controller || m_book.layout.pageHeight <= 0)

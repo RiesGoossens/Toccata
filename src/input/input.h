@@ -50,6 +50,8 @@ public:
     bool messageIsError() const { return m_messageIsError; }
     // Keys that make sense now.
     std::vector<Hint> hints() const;
+    // What the unfinished keys are for, such as "Markings".
+    std::string pendingTitle() const;
 
 private:
     std::string modeName() const;

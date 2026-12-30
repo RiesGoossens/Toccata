@@ -19,7 +19,7 @@ Rectangle {
         search.forceActiveFocus()
     }
     function scroll(by) {
-        sheet.contentY = Math.max(0, Math.min(sheet.contentHeight - sheet.height, sheet.contentY + by))
+        sheet.contentY = Math.round(Math.max(0, Math.min(sheet.contentHeight - sheet.height, sheet.contentY + by))) // keeps the text sharp
     }
 
     color: Theme.window
@@ -83,7 +83,7 @@ Rectangle {
                     Column {
                         id: column
                         required property var modelData
-                        width: (sheet.width - Theme.px(12) - (page.columns.length - 1) * lines.spacing) / page.columns.length
+                        width: Math.floor((sheet.width - Theme.px(12) - (page.columns.length - 1) * lines.spacing) / page.columns.length)
                         Repeater {
                             model: column.modelData
                             Item {
