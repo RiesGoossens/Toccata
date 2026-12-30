@@ -10,6 +10,9 @@ Rectangle {
     required property var app
     readonly property var printing: app.printing
     property int row: 0
+    // A small window has no room for the preview, the title or the hints beside the choices.
+    readonly property bool narrow: width < Theme.px(600)
+    readonly property bool low: height < Theme.px(460)
     readonly property string note: app.message
 
     function begin() {
@@ -65,91 +68,118 @@ Rectangle {
         spacing: Theme.px(24)
 
         ColumnLayout {
+            Layout.fillWidth: page.narrow
             Layout.preferredWidth: Theme.px(380)
-            Layout.maximumWidth: Math.max(Theme.px(300), page.width * 0.5)
+            Layout.maximumWidth: page.narrow ? page.width : page.width * 0.5
             Layout.fillHeight: true
             spacing: Theme.px(12)
 
             Text {
+                visible: !page.low
                 text: qsTr("Print and PDF")
                 color: Theme.ink
                 font.pixelSize: Theme.px(24)
                 font.bold: true
             }
-            Repeater {
-                id: choices
-                model: 6
-                Rectangle {
-                    id: choice
-                    required property int index
-                    readonly property var entry: page.printing.rows[index]
+            Flickable {
+                id: scroller
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: rows.implicitHeight
+                Layout.maximumHeight: rows.implicitHeight
+                contentHeight: rows.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
 
-                    Layout.fillWidth: true
-                    implicitHeight: Theme.px(34)
-                    radius: 4
-                    color: activeFocus ? Theme.chosen : "transparent"
-                    border.color: activeFocus ? Theme.accent : Theme.edge
-                    border.width: activeFocus ? 2 : 1
-                    activeFocusOnTab: true
-                    onActiveFocusChanged: if (activeFocus) page.row = index
+                function show(item) {
+                    contentY = Math.max(0, Math.min(item.y, Math.max(contentY, item.y + item.height - height)))
+                }
+                onHeightChanged: if (choices.itemAt(page.row)) show(choices.itemAt(page.row))
 
-                    Accessible.role: Accessible.SpinBox
-                    Accessible.name: entry.label + ": " + entry.value
-                    Accessible.onIncreaseAction: page.step(index, 1)
-                    Accessible.onDecreaseAction: page.step(index, -1)
+                ColumnLayout {
+                    id: rows
+                    width: scroller.width
+                    spacing: Theme.px(12)
 
-                    Keys.onLeftPressed: page.step(index, -1)
-                    Keys.onRightPressed: page.step(index, 1)
-                    Keys.onSpacePressed: page.step(index, 1)
+                    Repeater {
+                        id: choices
+                        model: 6
+                        Rectangle {
+                            id: choice
+                            required property int index
+                            readonly property var entry: page.printing.rows[index]
 
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: choice.forceActiveFocus()
-                        onWheel: wheel => page.step(choice.index, wheel.angleDelta.y > 0 ? -1 : 1)
-                    }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.px(10)
-                        anchors.rightMargin: Theme.px(6)
-                        spacing: Theme.px(6)
-                        Text {
-                            text: choice.entry.label
-                            color: Theme.quiet
-                            font.pixelSize: Theme.px(14)
-                            Layout.preferredWidth: Theme.px(90)
-                        }
-                        KeyCap {
-                            text: "←"
-                            clickable: true
-                            Accessible.name: qsTr("Previous: %1").arg(choice.entry.label)
-                            onClicked: page.step(choice.index, -1)
-                        }
-                        Text {
-                            objectName: "print-" + choice.entry.id
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: choice.entry.value
-                            elide: Text.ElideMiddle
-                            color: Theme.ink
-                            font.pixelSize: Theme.px(15)
-                            font.bold: true
+                            implicitHeight: Theme.px(34)
+                            radius: 4
+                            color: activeFocus ? Theme.chosen : "transparent"
+                            border.color: activeFocus ? Theme.accent : Theme.edge
+                            border.width: activeFocus ? 2 : 1
+                            activeFocusOnTab: true
+                            onActiveFocusChanged: if (activeFocus) {
+                                page.row = index
+                                scroller.show(choice)
+                            }
+
+                            Accessible.role: Accessible.SpinBox
+                            Accessible.name: entry.label + ": " + entry.value
+                            Accessible.onIncreaseAction: page.step(index, 1)
+                            Accessible.onDecreaseAction: page.step(index, -1)
+
+                            Keys.onLeftPressed: page.step(index, -1)
+                            Keys.onRightPressed: page.step(index, 1)
+                            Keys.onSpacePressed: page.step(index, 1)
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: choice.forceActiveFocus()
+                                onWheel: wheel => page.step(choice.index, wheel.angleDelta.y > 0 ? -1 : 1)
+                            }
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.px(10)
+                                anchors.rightMargin: Theme.px(6)
+                                spacing: Theme.px(6)
+                                Text {
+                                    text: choice.entry.label
+                                    color: Theme.quiet
+                                    font.pixelSize: Theme.px(14)
+                                    Layout.preferredWidth: Theme.px(90)
+                                }
+                                KeyCap {
+                                    text: "←"
+                                    clickable: true
+                                    Accessible.name: qsTr("Previous: %1").arg(choice.entry.label)
+                                    onClicked: page.step(choice.index, -1)
+                                }
+                                Text {
+                                    objectName: "print-" + choice.entry.id
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: choice.entry.value
+                                    elide: Text.ElideMiddle
+                                    color: Theme.ink
+                                    font.pixelSize: Theme.px(15)
+                                    font.bold: true
+                                }
+                                KeyCap {
+                                    text: "→"
+                                    clickable: true
+                                    Accessible.name: qsTr("Next: %1").arg(choice.entry.label)
+                                    onClicked: page.step(choice.index, 1)
+                                }
+                            }
                         }
-                        KeyCap {
-                            text: "→"
-                            clickable: true
-                            Accessible.name: qsTr("Next: %1").arg(choice.entry.label)
-                            onClicked: page.step(choice.index, 1)
-                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: page.printing.remark
+                        color: Theme.ink
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Theme.px(13)
                     }
                 }
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: text !== ""
-                text: page.printing.remark
-                color: Theme.ink
-                wrapMode: Text.WordWrap
-                font.pixelSize: Theme.px(13)
             }
             Flow {
                 Layout.fillWidth: true
@@ -160,13 +190,15 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
+                visible: text !== ""
                 text: page.note
                 color: page.app.messageIsError ? Theme.error : Theme.ink
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.px(14)
             }
-            Item { Layout.fillHeight: true }
+            Item { Layout.fillHeight: true; Layout.preferredHeight: 0 }
             Flow {
+                visible: !page.low
                 Layout.fillWidth: true
                 spacing: Theme.px(14)
                 Repeater {
@@ -187,6 +219,7 @@ Rectangle {
         }
 
         ColumnLayout {
+            visible: !page.narrow
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.px(8)
