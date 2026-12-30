@@ -427,9 +427,20 @@ TEST_CASE("Pages on the screen are the printed ones, and the cursor stays in vie
     }
     app.window.controller().viewPointer()->changeZoom(0);
     save(window, "37-page-2.png");
-    // Beside the paper there is nothing to click.
+    // On a narrow screen the score can be scrolled to the right here. The size of this display is worth a line in the report.
+    log.clear();
+    log.add("the last bar");
+    WARN("window " << window->width() << " by " << window->height() << ", " << log.text());
+    // Beside the paper there is nothing to click. The first bar brings the paper's left edge into view.
+    app.keys.type("g");
+    app.answer("1");
+    REQUIRE(view->toItem({0, 0}).x() - PrintScreen::margin * 16 / 3.0 > 6);
     const Moment here = app.c().editor().doc.cursor;
+    log.clear();
+    log.add("before");
     QTest::mouseClick(window, Qt::LeftButton, {}, view->mapToScene({6, view->height() / 2}).toPoint());
+    log.add("after");
+    INFO(log.text());
     CHECK(app.c().editor().doc.cursor == here);
 }
 
