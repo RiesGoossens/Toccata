@@ -10,6 +10,8 @@ cxx-compiler = "*"
 qt6-main = "6.12.*"
 catch2 = "3.*"
 nlohmann_json = "3.*"
+pugixml = "1.*"
+zlib = "1.*"
 
 [target.linux-64.dependencies]
 libgl-devel = "*"

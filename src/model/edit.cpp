@@ -849,8 +849,10 @@ Score insertBars(const Score& score, int bar, int count)
     info.tempoText.clear();
     info.rehearsal = false;
     out.barInfo.insert(out.barInfo.begin() + bar, size_t(count), info);
-    if (bar == 0)
+    if (bar == 0) {
         std::swap(out.barInfo[0].tempo, out.barInfo[size_t(count)].tempo);
+        std::swap(out.barInfo[0].tempoText, out.barInfo[size_t(count)].tempoText);
+    }
     const auto emptyBar = std::make_shared<const Bar>();
     for (int staff = 0; staff < out.staffCount(); ++staff) {
         auto copy = std::make_shared<Staff>(*out.staves[staff]);
@@ -871,8 +873,13 @@ Score removeBars(const Score& score, int first, int end)
         return score;
     Score out = score;
     // The music after them keeps its tempo.
-    if (end < score.barCount() && score.tempoAt(end) != (first > 0 ? score.tempoAt(first - 1) : 0))
-        out.barInfo[end].tempo = score.tempoAt(end);
+    if (end < score.barCount() && score.tempoAt(end) != (first > 0 ? score.tempoAt(first - 1) : 0)) {
+        int from = end;
+        while (score.barInfo[from].tempo <= 0)
+            --from;
+        out.barInfo[end].tempo = score.barInfo[from].tempo;
+        out.barInfo[end].tempoText = score.barInfo[from].tempoText;
+    }
     out.barInfo.erase(out.barInfo.begin() + first, out.barInfo.begin() + end);
     for (int staff = 0; staff < out.staffCount(); ++staff) {
         auto copy = std::make_shared<Staff>(*out.staves[staff]);

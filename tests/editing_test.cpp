@@ -385,3 +385,21 @@ TEST_CASE("Writing at a place: new notes, chords, and written octaves")
     CHECK(s.input.messageIsError());
     CHECK(s.editor.doc.cursor == Moment{0, {1, 2}});
 }
+
+TEST_CASE("A tempo keeps its name when bars are inserted or removed")
+{
+    Score score = makeScore({violin()}, 6);
+    score.barInfo[0].tempo = 84;
+    score.barInfo[0].tempoText = "Andante";
+    score.barInfo[2].tempo = 132;
+    score.barInfo[2].tempoText = "Allegro";
+
+    const Score inserted = insertBars(score, 0, 2);
+    CHECK((inserted.barInfo[0].tempo == 84 && inserted.barInfo[0].tempoText == "Andante"));
+    CHECK((inserted.barInfo[2].tempo == 0 && inserted.barInfo[2].tempoText.empty()));
+
+    const Score removed = removeBars(score, 0, 1);
+    CHECK((removed.barInfo[0].tempo == 84 && removed.barInfo[0].tempoText == "Andante"));
+    const Score later = removeBars(score, 1, 4);
+    CHECK((later.barInfo[1].tempo == 132 && later.barInfo[1].tempoText == "Allegro"));
+}

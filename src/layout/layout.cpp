@@ -185,7 +185,8 @@ struct Hairpin {
 
 class Engraver {
 public:
-    Engraver(const Score& score, double width) : m_score(score)
+    Engraver(const Score& score, double width, const PageFormat* format = nullptr)
+        : m_score(score), m_format(format), m_margin(format ? 0 : pageMargin), m_joined(size_t(score.barCount()), 1)
     {
         m_out.width = width;
         m_out.barStart.resize(score.barCount());
@@ -193,6 +194,7 @@ public:
         m_out.musicStart.resize(score.barCount());
         for (const BarInfo& info : score.barInfo)
             m_out.barLength.push_back(info.length().toDouble());
+        m_braces = format && std::ranges::any_of(score.staves, [](const StaffPtr& s) { return s->instrument.twoStaves; });
         for (int staff = 0; staff < score.staffCount(); ++staff) {
             for (int bar = 0; bar < score.barCount(); ++bar) {
                 for (const Mark& mark : score.bar(staff, bar).marks) {
@@ -210,6 +212,8 @@ public:
         for (int bar = 0; bar < m_score.barCount(); ++bar)
             planBar(bar);
         findSlurs();
+        if (m_format && m_format->joinRests)
+            joinRests();
         breakIntoSystems();
         for (int staff = 0; staff < m_score.staffCount(); ++staff) {
             for (int voice = 0; voice < maxVoices; ++voice) {
@@ -611,8 +615,41 @@ private:
         number(info.beatUnit, 3);
     }
 
+    // Several empty bars become one with a number. What changes the key, time or tempo starts a new one.
+    void joinRests()
+    {
+        const auto isEmpty = [&](int bar) {
+            for (int staff = 0; staff < m_score.staffCount(); ++staff) {
+                const Bar& music = m_score.bar(staff, bar);
+                const bool rests = std::ranges::all_of(music.voices, [](const Voice& v) {
+                    return std::ranges::all_of(v.events, [](const Event& e) { return e.isRest(); });
+                });
+                if (!rests || !music.marks.empty() || m_plans[bar][staff].slurred)
+                    return false;
+            }
+            return std::ranges::none_of(m_hairpins, [&](const Hairpin& h) {
+                return h.start < Moment{bar + 1, 0} && h.end > Moment{bar, 0};
+            });
+        };
+        const auto startsAnew = [&](int bar) {
+            return keyChanges(bar) || timeChanges(bar) || m_score.barInfo[bar].tempo > 0 || m_score.barInfo[bar].rehearsal;
+        };
+        for (int first = 0; first < m_score.barCount();) {
+            int end = first;
+            while (end < m_score.barCount() && isEmpty(end) && (end == first || !startsAnew(end)))
+                ++end;
+            if (end - first >= 2) {
+                std::fill(m_joined.begin() + first, m_joined.begin() + end, 0);
+                m_joined[size_t(first)] = end - first;
+            }
+            first = std::max(end, first + 1);
+        }
+    }
+
     double naturalWidth(int bar) const
     {
+        if (m_joined[size_t(bar)] != 1)
+            return m_joined[size_t(bar)] ? 14 : 0;
         double width = 1.2;
         for (const Column& c : m_columns[bar])
             width += c.before + c.space + c.after;
@@ -628,19 +665,21 @@ private:
         return 1.0 * double(longest) + (braces ? 2.2 : 1);
     }
 
-    void breakIntoSystems()
+    // One line of music, not yet placed.
+    struct Break {
+        int first;
+        int last; // the first bar of the next line
+        double left;
+        double musicStart;
+        double stretch;
+    };
+
+    std::vector<Break> breakLines() const
     {
-        double top = topMargin;
-        if (!m_score.title.empty())
-            m_out.labels.push_back({m_score.title, {m_out.width / 2, top - 0.5}, Label::Center, 4});
-        if (!m_score.composer.empty())
-            m_out.labels.push_back({m_score.composer, {m_out.width - pageMargin, top + 2}, Label::Right, 2.1});
-        if (!m_score.title.empty() || !m_score.composer.empty())
-            top += 6;
-        const double right = m_out.width - pageMargin;
+        std::vector<Break> out;
+        const double right = m_out.width - m_margin;
         for (int first = 0; first < m_score.barCount();) {
-            const bool isFirst = first == 0;
-            const double left = pageMargin + (isFirst ? labelWidth() : 0);
+            const double left = m_margin + (first == 0 ? labelWidth() : m_braces ? 1.5 : 0);
             const double musicStart = left + 4 + signatureWidth(first, true);
             const double room = std::max(10.0, right - musicStart);
             double natural = 0;
@@ -651,20 +690,98 @@ private:
                 if (last > first && signatures + extra + natural + naturalWidth(last) > room)
                     break;
                 signatures += extra;
-                natural += naturalWidth(last++);
+                natural += naturalWidth(last);
+                last += std::max(1, m_joined[size_t(last)]);
             }
             // Fill the line, but leave a short last line short.
             double stretch = (room - signatures) / natural;
             if (last == m_score.barCount() || stretch < 1)
                 stretch = std::min(stretch, 1.35);
-            placeSystem(first, last, left, musicStart, stretch, top);
+            out.push_back({first, last, left, musicStart, stretch});
+            first = last;
+        }
+        return out;
+    }
+
+    void breakIntoSystems()
+    {
+        double top = m_format ? 0 : topMargin;
+        if (m_format) {
+            if (!m_score.title.empty())
+                m_out.labels.push_back({m_score.title, {m_out.width / 2, 4}, Label::Center, 4.5});
+            if (!m_format->part.empty())
+                m_out.labels.push_back({m_format->part, {0, 7}, Label::Left, 2.4});
+            if (!m_score.composer.empty())
+                m_out.labels.push_back({m_score.composer, {m_out.width, 7}, Label::Right, 2.4});
+            top = !m_format->part.empty() || !m_score.composer.empty() ? 10 : !m_score.title.empty() ? 7 : 0;
+            placeOnPages(top);
+            return;
+        }
+        if (!m_score.title.empty())
+            m_out.labels.push_back({m_score.title, {m_out.width / 2, top - 0.5}, Label::Center, 4});
+        if (!m_score.composer.empty())
+            m_out.labels.push_back({m_score.composer, {m_out.width - pageMargin, top + 2}, Label::Right, 2.1});
+        if (!m_score.title.empty() || !m_score.composer.empty())
+            top += 6;
+        for (const Break& line : breakLines()) {
+            const Extent extent = measure(line.first, line.last);
+            // `top` already leaves the usual margin above the staff.
+            top += std::max(0.0, extent.reaches[0].above + clearance + (extent.tempoLine ? 2.5 : 0) - topMargin);
+            placeSystem(line, extent, top);
             const System& placed = m_out.systems.back();
             top = std::max(placed.bottom + systemDistance, placed.lowest + clearance + 3);
-            first = last;
         }
         m_out.height = m_out.systems.empty()
             ? 0
             : std::max(m_out.systems.back().bottom + topMargin, m_out.systems.back().lowest + clearance);
+    }
+
+    // Fills each page and spreads its systems, so that the last one ends at the bottom.
+    void placeOnPages(double firstTop)
+    {
+        constexpr double footer = 4;
+        const std::vector<Break> lines = breakLines();
+        std::vector<Extent> extents;
+        for (const Break& line : lines)
+            extents.push_back(measure(line.first, line.last));
+        const double height = m_format->height;
+        const auto above = [&](size_t i) {
+            const double music = std::max(extents[i].reaches[0].above, i > 0 ? 3.8 : 0.0);
+            return extents[i].tempoLine ? std::max(music + 1, 2.6) + 3 : music + 0.5;
+        };
+        const auto below = [&](size_t i) { return extents[i].offsets.back() + staffHeight + extents[i].reaches.back().below + 0.5; };
+        // From one top line to the next.
+        const auto step = [&](size_t i) {
+            return std::max(extents[i].offsets.back() + staffHeight + systemDistance, below(i) + above(i + 1) + 1);
+        };
+        int page = 0;
+        for (size_t first = 0; first < lines.size(); ++page) {
+            const double start = page == 0 ? firstTop : 0;
+            const double end = height - footer;
+            double top = start + above(first);
+            size_t last = first;
+            while (last + 1 < lines.size() && top + step(last) + below(last + 1) <= end)
+                top += step(last++);
+            m_out.fits = m_out.fits && top + below(last) <= end;
+            const double left = end - top - below(last);
+            const bool isLastPage = last + 1 == lines.size();
+            const double extra = last == first ? 0 : std::clamp(left / double(last - first), 0.0, isLastPage ? 2.0 : 12.0);
+            top = page * height + start + above(first);
+            for (size_t i = first; i <= last; ++i) {
+                placeSystem(lines[i], extents[i], top);
+                if (i < last)
+                    top += step(i) + extra;
+            }
+            first = last + 1;
+        }
+        m_out.pages = page;
+        m_out.pageHeight = height;
+        m_out.height = page * height;
+        for (int p = 0; p < page && page > 1; ++p) {
+            const std::string number = std::to_string(p + 1);
+            const std::string text = p == 0 || m_format->part.empty() ? number : m_format->part + ", " + number;
+            m_out.labels.push_back({text, {m_out.width / 2, (p + 1) * height - 0.5}, Label::Center, 1.9});
+        }
     }
 
     // How far everything reaches above and below a staff, and the lines on which words and signs stand.
@@ -684,6 +801,10 @@ private:
         std::set<int> sung;
         for (int bar = first; bar < last; ++bar) {
             const BarPlan& plan = m_plans[bar][staff];
+            if (const int joined = m_joined[size_t(bar)]; joined != 1) {
+                reach.above = std::max(reach.above, joined ? 3.0 : 0.0);
+                continue;
+            }
             double above = 0;
             double below = 0;
             for (const VoicePlan& v : plan.voices) {
@@ -741,36 +862,51 @@ private:
         return false;
     }
 
-    void placeSystem(int first, int last, double left, double musicStart, double stretch, double top)
-    {
-        const int staves = m_score.staffCount();
-        std::vector<double> tops;
+    // How high a line of music is, before it has a place.
+    struct Extent {
         std::vector<Reach> reaches;
-        Reach previous;
-        const bool tempoLine = hasTempoLine(first, last);
-        for (int staff = 0; staff < staves; ++staff) {
+        std::vector<double> offsets; // of each staff's top line from the first one
+        bool tempoLine;
+    };
+
+    Extent measure(int first, int last) const
+    {
+        Extent out;
+        out.tempoLine = hasTempoLine(first, last);
+        for (int staff = 0; staff < m_score.staffCount(); ++staff) {
             const Reach reach = reachOf(staff, first, last);
-            if (staff == 0) {
-                // `top` already leaves the usual margin above the staff.
-                top += std::max(0.0, reach.above + clearance + (tempoLine ? 2.5 : 0) - topMargin);
-                tops.push_back(top);
-            } else {
-                tops.push_back(tops.back() + staffHeight
-                               + std::max(staffDistance, previous.below + reach.above + clearance));
-            }
-            previous = reach;
-            reaches.push_back(reach);
+            out.offsets.push_back(staff == 0 ? 0
+                                             : out.offsets.back() + staffHeight
+                    + std::max(staffDistance, out.reaches.back().below + reach.above + clearance));
+            out.reaches.push_back(reach);
         }
+        return out;
+    }
+
+    void placeSystem(const Break& place, const Extent& extent, double top)
+    {
+        const auto [first, last, left, musicStart, stretch] = place;
+        const int staves = m_score.staffCount();
+        const bool tempoLine = extent.tempoLine;
+        std::vector<double> tops;
+        for (double offset : extent.offsets)
+            tops.push_back(top + offset);
         const auto staffTop = [&](int staff) { return tops[staff]; };
+        const std::vector<Reach>& reaches = extent.reaches;
         m_reaches.push_back(reaches);
         const double bottom = tops.back() + staffHeight;
         const int system = int(m_out.systems.size());
         m_out.systems.push_back(
-            {first, last - 1, top, bottom, top - reaches[0].above, bottom + previous.below, tops});
+            {first, last - 1, top, bottom, top - reaches[0].above, bottom + reaches.back().below, tops});
 
         double x = musicStart;
         for (int bar = first; bar < last; ++bar) {
             m_out.barStart[bar] = x;
+            const int joined = m_joined[size_t(bar)];
+            if (joined == 0) {
+                m_out.musicStart[bar] = m_out.barEnd[bar] = x;
+                continue;
+            }
             if (bar > first) {
                 placeSignatures(bar, false, x, tops);
                 x += signatureWidth(bar, false);
@@ -792,9 +928,13 @@ private:
             }
             x += barWidth;
             m_out.barEnd[bar] = x;
-            for (int staff = 0; staff < staves; ++staff)
-                placeBar(staff, bar, system, staffTop(staff));
-            const bool final = bar == m_score.barCount() - 1;
+            for (int staff = 0; staff < staves; ++staff) {
+                if (joined > 1)
+                    placeJoinedRest(bar, joined, staffTop(staff));
+                else
+                    placeBar(staff, bar, system, staffTop(staff));
+            }
+            const bool final = bar + joined == m_score.barCount();
             if (final) {
                 line({x - 0.25, top}, {x - 0.25, bottom}, 0.5);
                 line({x - 0.95, top}, {x - 0.95, bottom}, 0.16);
@@ -913,6 +1053,22 @@ private:
                 continue;
             line({left, y - open(from)}, {right, y - open(to)}, 0.16);
             line({left, y + open(from)}, {right, y + open(to)}, 0.16);
+        }
+    }
+
+    // A thick line with the number of bars above it.
+    void placeJoinedRest(int bar, int count, double top)
+    {
+        const double from = m_out.musicStart[bar] + 1.5;
+        const double to = m_out.barEnd[bar] - 1.5;
+        line({from, top + 2}, {to, top + 2}, 0.8);
+        line({from, top + 1}, {from, top + 3}, 0.2);
+        line({to, top + 1}, {to, top + 3}, 0.2);
+        const std::string digits = std::to_string(count);
+        double x = (from + to - numberWidth(count)) / 2;
+        for (char digit : digits) {
+            glyph(timeDigit0 + char32_t(digit - '0'), {x, top - 1.7});
+            x += numberWidth(digit == '0' ? 2 : digit - '0');
         }
     }
 
@@ -1336,6 +1492,10 @@ private:
     void line(Point from, Point to, double width) { m_out.lines.push_back({from, to, width}); }
 
     const Score& m_score;
+    const PageFormat* m_format; // nullptr for the screen
+    double m_margin;
+    std::vector<int> m_joined; // how many bars are drawn as one here; 0 for the ones after the first
+    bool m_braces = false;     // on paper, later lines leave room for braces
     std::vector<std::vector<Column>> m_columns; // per bar
     std::vector<std::vector<BarPlan>> m_plans;  // per bar, per staff
     std::vector<std::vector<Reach>> m_reaches;  // per system, per staff
@@ -1477,6 +1637,11 @@ double Layout::xAt(int bar, double target) const
 Layout layoutScore(const Score& score, double width)
 {
     return Engraver(score, width).run();
+}
+
+Layout layoutPages(const Score& score, const PageFormat& format)
+{
+    return Engraver(score, format.width, &format).run();
 }
 
 } // namespace toccata

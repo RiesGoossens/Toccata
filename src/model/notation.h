@@ -42,6 +42,8 @@ KeyChange transposeToKey(const Score& score, const Range& range, int fifths);
 
 // The first and last staff of the instrument that a staff belongs to.
 std::pair<int, int> stavesOfPart(const Score& score, int staff);
+// The score of one instrument alone, as its player reads it.
+Score partOf(const Score& score, Id part);
 // Adds an instrument below the one at `staff`, or removes it, or moves it past its neighbour.
 // Several of a kind are numbered again.
 Score withInstrument(const Score& score, int staff, const Instrument& instrument);

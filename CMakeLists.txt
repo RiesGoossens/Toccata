@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 0.4.1 LANGUAGES C CXX)
+project(Toccata VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,8 @@ add_compile_definitions(QT_NO_KEYWORDS NOMINMAX)
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
 find_package(nlohmann_json REQUIRED)
 find_package(Catch2 3 REQUIRED)
+find_package(pugixml REQUIRED)
+find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
 # Our own code is C++; the C files are third-party, so their warnings are not ours to fix.
@@ -32,8 +34,8 @@ toccata_library(model
     SOURCES src/model/pitch.cpp src/model/score.cpp src/model/instruments.cpp src/model/edit.cpp
             src/model/notation.cpp)
 toccata_library(files
-    SOURCES src/files/scorefile.cpp
-    LINK toccata_model nlohmann_json::nlohmann_json)
+    SOURCES src/files/scorefile.cpp src/files/musicxmlwriter.cpp src/files/musicxmlreader.cpp src/files/mxl.cpp
+    LINK toccata_model nlohmann_json::nlohmann_json pugixml::pugixml ZLIB::ZLIB)
 toccata_library(commands
     SOURCES src/commands/editor.cpp src/commands/commands.cpp
     LINK toccata_model)
@@ -85,7 +87,9 @@ add_executable(toccata_tests
     tests/playback_test.cpp
     tests/files_test.cpp
     tests/editing_test.cpp
-    tests/real_scores_test.cpp)
+    tests/real_scores_test.cpp
+    tests/exchange_test.cpp
+    tests/pages_test.cpp)
 target_link_libraries(toccata_tests PRIVATE toccata_app Catch2::Catch2WithMain)
 target_compile_definitions(toccata_tests PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
 add_test(NAME unit COMMAND toccata_tests)

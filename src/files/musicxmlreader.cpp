@@ -1,0 +1,1000 @@
+#include "files/musicxml.h"
+
+#include "files/musicxmlnames.h"
+#include "model/edit.h"
+#include "model/instruments.h"
+#include "model/notation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <pugixml.hpp>
+#include <set>
+
+namespace toccata {
+namespace {
+
+using pugi::xml_node;
+using namespace musicxml;
+
+constexpr Fraction grid{1, 64}; // the shortest note
+
+bool named(xml_node node, const char* name) { return std::string_view(node.name()) == name; }
+std::string textOf(xml_node node) { return node.text().get(); }
+
+std::string lower(std::string s)
+{
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+    }
+    return s;
+}
+
+// Without spaces and line breaks at the ends.
+std::string trimmed(const std::string& s)
+{
+    const size_t first = s.find_first_not_of(" \t\r\n");
+    return first == std::string::npos ? "" : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+std::string replaced(std::string s, const std::string& from, const std::string& to)
+{
+    for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size())
+        s.replace(at, from.size(), to);
+    return s;
+}
+
+Fraction nearest(Fraction time) { return Fraction(std::llround(time.toDouble() * 64), 64); }
+
+// Note values that add up to a length, longest first.
+std::vector<Duration> durationsFor(Fraction length)
+{
+    std::vector<Duration> out;
+    while (length >= grid) {
+        Duration best{NoteValue::SixtyFourth, 0};
+        for (int value = 0; value <= int(NoteValue::SixtyFourth); ++value) {
+            for (int dots = 0; dots <= 2; ++dots) {
+                const Duration d{NoteValue(value), dots};
+                if (d.length() <= length && d.length().isMultipleOf(grid) && d.length() > best.length())
+                    best = d;
+            }
+        }
+        out.push_back(best);
+        length -= best.length();
+    }
+    return out;
+}
+
+// A note, chord or rest as it is in the file.
+struct Raw {
+    Fraction start;
+    Fraction length;
+    Event event;             // without a duration
+    bool inTriplet = false;
+    bool tripletEnds = false;
+    bool uneven = false;     // in another kind of tuplet
+    bool extends = false;    // its syllable is held for the notes that follow
+    bool extendEnds = false;
+    bool tiedInto = false;
+};
+
+struct Clue { // about an instrument
+    std::string name;
+    int program = -1;
+    int clef = -1; // index into Clef, or -1
+    int staves = 1;
+    int steps = 0;     // written above the sound
+    int semitones = 0;
+    int octaveOfClef = 0;
+};
+
+// The bars of one part, still by the voices of the file.
+struct RawPart {
+    Clue clue;
+    std::vector<int> clefs;  // of each staff
+    std::map<int, int> keys; // by bar, at concert pitch
+    // By bar, staff and voice.
+    std::map<std::tuple<int, int, int>, std::vector<Raw>> music;
+    struct Sign {
+        int bar;
+        int staff;
+        Mark mark;
+        Moment end; // of a hairpin
+    };
+    std::vector<Sign> signs;
+    bool hasNotes = false;
+    bool hasDrums = false;
+};
+
+class Reader {
+public:
+    Imported read(xml_node root)
+    {
+        std::map<std::string, xml_node> heads;
+        for (xml_node head : root.child("part-list").children("score-part"))
+            heads[head.attribute("id").value()] = head;
+        std::vector<RawPart> parts;
+        for (xml_node part : root.children("part")) {
+            RawPart raw = readPart(part, heads[part.attribute("id").value()], parts.empty() && !m_hasTime);
+            m_hasTime = true;
+            if (raw.hasDrums && !raw.hasNotes)
+                problem("The drum part \u201C" + raw.clue.name + "\u201D was left out. Toccata cannot show drums yet.");
+            else
+                parts.push_back(std::move(raw));
+        }
+        if (parts.empty() || m_bars.empty())
+            throw FileError("There is no music in this file that Toccata can show.");
+        // Best from a part that does not transpose, because B major can look like C flat major elsewhere.
+        const auto concert = std::ranges::find_if(parts, [](const RawPart& p) { return p.clue.semitones % 12 == 0 && !p.keys.empty(); });
+        int fifths = 0;
+        for (size_t i = 0; i < m_bars.size(); ++i) {
+            const std::map<int, int>& keys = concert != parts.end() ? concert->keys : parts.front().keys;
+            if (const auto key = keys.find(int(i)); key != keys.end())
+                fifths = key->second;
+            m_bars[i].info.fifths = fifths;
+        }
+        Imported out;
+        out.score = build(parts);
+        out.score.title = titleOf(root);
+        for (xml_node creator : root.child("identification").children("creator")) {
+            if (std::string_view(creator.attribute("type").value()) == "composer")
+                out.score.composer = trimmed(textOf(creator));
+        }
+        reportCounts();
+        out.problems = std::move(m_problems);
+        return out;
+    }
+
+private:
+    struct BarFacts {
+        BarInfo info;
+        Fraction length; // how much music there is
+        bool rehearsalDiffers = false;
+        bool isPickup = false;
+    };
+
+    void problem(const std::string& text)
+    {
+        if (std::ranges::find(m_problems, text) == m_problems.end())
+            m_problems.push_back(text);
+    }
+    void leaveOut(const std::string& what) { ++m_left[what]; }
+
+    void reportCounts()
+    {
+        if (m_left.empty())
+            return;
+        std::string list;
+        size_t i = 0;
+        for (const auto& [what, count] : m_left)
+            list += (i++ == 0 ? "" : i == m_left.size() ? " and " : ", ") + what;
+        problem("Left out, because Toccata cannot show them yet: " + list + ".");
+    }
+
+    static std::string titleOf(xml_node root)
+    {
+        std::string title = trimmed(textOf(root.child("work").child("work-title")));
+        if (title.empty())
+            title = trimmed(textOf(root.child("movement-title")));
+        for (xml_node credit : root.children("credit")) {
+            if (title.empty() && textOf(credit.child("credit-type")) == "title")
+                title = trimmed(textOf(credit.child("credit-words")));
+        }
+        return title;
+    }
+
+    static int number(xml_node node, int lowest, int highest, int otherwise)
+    {
+        if (!node)
+            return otherwise;
+        const double value = node.text().as_double(otherwise);
+        return std::isfinite(value) ? int(std::lround(std::clamp(value, double(lowest), double(highest)))) : otherwise;
+    }
+
+    BarFacts& bar(int index)
+    {
+        while (index >= int(m_bars.size())) {
+            BarFacts next;
+            if (!m_bars.empty()) {
+                next.info = m_bars.back().info;
+                next.info.tempo = 0;
+                next.info.tempoText.clear();
+                next.info.rehearsal = false;
+            }
+            m_bars.push_back(next);
+        }
+        return m_bars[size_t(index)];
+    }
+
+    Fraction timeOf(xml_node duration) const
+    {
+        const double value = duration.text().as_double();
+        if (!std::isfinite(value) || value < 0 || value > 1e9)
+            throw FileError("The file is damaged: it has a note with an impossible length.");
+        return Fraction(std::llround(value), 4 * int64_t(m_divisions));
+    }
+
+    RawPart readPart(xml_node node, xml_node head, bool leads)
+    {
+        RawPart part;
+        part.clue.name = trimmed(replaced(textOf(head.child("part-name")), "\n", " "));
+        if (part.clue.name.empty())
+            part.clue.name = "Instrument";
+        if (const xml_node midi = head.child("midi-instrument").child("midi-program"))
+            part.clue.program = number(midi, 1, 128, 1) - 1;
+        m_divisions = 1;
+        m_open.clear();
+        int index = 0;
+        for (xml_node measure : node.children("measure")) {
+            if (index >= 5000)
+                throw FileError("This score has more bars than Toccata can open.");
+            readMeasure(measure, index++, part, leads);
+        }
+        return part;
+    }
+
+    void readMeasure(xml_node measure, int index, RawPart& part, bool leads)
+    {
+        BarFacts& facts = bar(index);
+        if (leads && std::string_view(measure.attribute("implicit").value()) == "yes" && index == 0)
+            facts.isPickup = true;
+        Fraction now;
+        Fraction reached;
+        Fraction chordStart;
+        for (xml_node node : measure.children()) {
+            if (named(node, "attributes")) {
+                readAttributes(node, index, part, leads);
+            } else if (named(node, "backup")) {
+                now = std::max(Fraction(0), now - timeOf(node.child("duration")));
+            } else if (named(node, "forward")) {
+                now += timeOf(node.child("duration"));
+            } else if (named(node, "note")) {
+                if (node.child("grace")) {
+                    leaveOut("grace notes");
+                    continue;
+                }
+                const Fraction length = timeOf(node.child("duration"));
+                if (node.child("cue")) {
+                    leaveOut("cue notes");
+                    if (!node.child("chord"))
+                        now += length;
+                    continue;
+                }
+                const bool inChord = bool(node.child("chord"));
+                if (!inChord)
+                    chordStart = now;
+                readNote(node, index, inChord, chordStart, length, part);
+                if (!inChord)
+                    now += length;
+            } else if (named(node, "direction")) {
+                readDirection(node, index, now, part);
+            } else if (named(node, "harmony")) {
+                readHarmony(node, index, now, part);
+            } else if (named(node, "sound")) {
+                readTempo(node.attribute("tempo").as_double(), index);
+            } else if (named(node, "barline")) {
+                if (node.child("repeat") || node.child("ending"))
+                    leaveOut("repeat signs");
+            }
+            reached = std::max(reached, now);
+        }
+        facts.length = std::max(facts.length, reached);
+    }
+
+    void readAttributes(xml_node node, int index, RawPart& part, bool leads)
+    {
+        if (const xml_node d = node.child("divisions"))
+            m_divisions = number(d, 1, 1'000'000, 1);
+        if (const xml_node staves = node.child("staves"))
+            part.clue.staves = std::max(part.clue.staves, number(staves, 1, 8, 1));
+        for (xml_node clef : node.children("clef"))
+            readClef(clef, index, part);
+        if (const xml_node change = node.child("transpose"); change && index == 0) {
+            const int octaves = number(change.child("octave-change"), -3, 3, 0);
+            const int chromatic = number(change.child("chromatic"), -36, 36, 0);
+            // Leaving out the steps is allowed; then the usual interval is meant.
+            static constexpr int usual[] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
+            const int size = std::abs(chromatic);
+            const int steps = (chromatic < 0 ? -1 : 1) * (usual[size % 12] + size / 12 * 7);
+            part.clue.steps = -(number(change.child("diatonic"), -21, 21, steps) + 7 * octaves);
+            part.clue.semitones = -(chromatic + 12 * octaves);
+            if (std::abs(7 * part.clue.semitones - 12 * part.clue.steps) > 7)
+                part.clue.steps = part.clue.semitones = 0;
+        } else if (change && index > 0
+                   && number(change.child("chromatic"), -36, 36, 0) + 12 * number(change.child("octave-change"), -3, 3, 0) != -part.clue.semitones) {
+            problem("\u201C" + part.clue.name + "\u201D changes to another transposing instrument. Check its notes from bar "
+                    + std::to_string(index + 1) + ".");
+        }
+        if (const xml_node key = node.child("key"); key.child("fifths")) {
+            // The key as it is written, less what the instrument adds.
+            const int fifths = number(key.child("fifths"), -11, 11, 0) - (7 * part.clue.semitones - 12 * part.clue.steps);
+            part.keys[index] = fifths > 7 ? fifths - 12 : fifths < -7 ? fifths + 12 : fifths;
+        }
+        BarFacts& facts = bar(index);
+        if (const xml_node time = node.child("time"); time.child("beats") && leads) {
+            int beats = 0;
+            const std::string text = textOf(time.child("beats"));
+            for (size_t at = 0; at <= text.size(); at = text.find('+', at) == std::string::npos ? text.size() + 1 : text.find('+', at) + 1)
+                beats += std::max(0, std::atoi(text.c_str() + at));
+            BarInfo info = facts.info;
+            info.beats = beats;
+            info.beatUnit = number(time.child("beat-type"), 1, 64, 4);
+            if (info.isValid() && info.beats <= 32 && info.beatUnit <= 16)
+                facts.info = info;
+            else
+                problem("The time signature of bar " + std::to_string(index + 1) + " was changed, because Toccata does not know it.");
+        }
+    }
+
+    void readClef(xml_node node, int index, RawPart& part)
+    {
+        const size_t staff = size_t(std::clamp(node.attribute("number").as_int(1), 1, 8) - 1);
+        const std::string sign = textOf(node.child("sign"));
+        const int octave = number(node.child("clef-octave-change"), -2, 2, 0);
+        const int line = number(node.child("line"), 1, 5, sign == "C" ? 3 : 2);
+        const Clef clef = sign == "F" ? Clef::Bass : sign == "C" ? (line == 3 ? Clef::Alto : Clef::Bass)
+            : octave == -1 ? Clef::Treble8Below : Clef::Treble;
+        if (part.clefs.size() <= staff)
+            part.clefs.resize(staff + 1, -1);
+        if (part.clefs[staff] < 0) {
+            part.clefs[staff] = int(clef);
+            if (staff == 0)
+                part.clue.octaveOfClef = sign == "percussion" || sign == "TAB" ? 0 : octave;
+        } else if (part.clefs[staff] != int(clef) && index > 0) {
+            problem("Clef changes were left out. Each staff keeps its first clef.");
+        }
+    }
+
+    void readTempo(double tempo, int index)
+    {
+        if (std::isfinite(tempo) && tempo > 0 && bar(index).info.tempo == 0)
+            bar(index).info.tempo = std::clamp(tempo, 20.0, 400.0);
+    }
+
+    void readDirection(xml_node node, int index, Fraction now, RawPart& part)
+    {
+        const Fraction at = now + offsetOf(node);
+        const int staff = std::max(1, node.child("staff").text().as_int(1)) - 1;
+        std::string words;
+        bool hasTempo = false;
+        for (xml_node type : node.children("direction-type")) {
+            for (xml_node what : type.children()) {
+                if (named(what, "words")) {
+                    words += (words.empty() ? "" : " ") + trimmed(replaced(textOf(what), "\n", " "));
+                } else if (named(what, "metronome")) {
+                    hasTempo = true;
+                    readMetronome(what, index);
+                } else if (named(what, "rehearsal")) {
+                    BarFacts& facts = bar(index);
+                    facts.info.rehearsal = true;
+                    m_rehearsals[index] = trimmed(textOf(what));
+                } else if (named(what, "dynamics")) {
+                    for (xml_node dynamic : what.children())
+                        readDynamic(named(dynamic, "other-dynamics") ? trimmed(textOf(dynamic)) : dynamic.name(), index, staff, at, part);
+                } else if (named(what, "wedge")) {
+                    readWedge(what, index, staff, at, part);
+                } else if (named(what, "octave-shift")) {
+                    problem("Notes under an 8va or 8vb line are written out at their real height.");
+                } else if (named(what, "pedal")) {
+                    leaveOut("pedal marks");
+                } else if (named(what, "segno") || named(what, "coda")) {
+                    leaveOut("repeat signs");
+                }
+            }
+        }
+        const xml_node sound = node.child("sound");
+        const bool changesTempo = hasTempo || sound.attribute("tempo");
+        readTempo(sound.attribute("tempo").as_double(), index);
+        if (words.empty())
+            return;
+        BarInfo& info = bar(index).info;
+        if (changesTempo && info.tempo > 0 && info.tempoText.empty())
+            info.tempoText = words;
+        else if (info.tempoText != words)
+            leaveOut("texts above and below the staff");
+    }
+
+    Fraction offsetOf(xml_node node) const
+    {
+        const double value = node.child("offset").text().as_double();
+        return std::isfinite(value) && std::abs(value) < 1e9 ? Fraction(std::llround(value), 4 * int64_t(m_divisions)) : Fraction(0);
+    }
+
+    void readMetronome(xml_node node, int index)
+    {
+        const auto unit = std::ranges::find(valueNames, textOf(node.child("beat-unit")));
+        const double perMinute = node.child("per-minute").text().as_double();
+        if (unit == std::end(valueNames) || perMinute <= 0)
+            return;
+        Duration beat{NoteValue(unit - std::begin(valueNames)), 0};
+        for ([[maybe_unused]] xml_node dot : node.children("beat-unit-dot"))
+            beat.dots = std::min(2, beat.dots + 1);
+        if (!(beat == Duration{}))
+            problem("Tempos are shown in quarter notes per minute.");
+        readTempo(perMinute * beat.length().toDouble() * 4, index);
+    }
+
+    void readDynamic(std::string text, int index, int staff, Fraction at, RawPart& part)
+    {
+        static const std::map<std::string, std::string> near = {{"pppp", "ppp"}, {"ppppp", "ppp"}, {"pppppp", "ppp"},
+            {"ffff", "fff"}, {"fffff", "fff"}, {"ffffff", "fff"}, {"sf", "sfz"}, {"fz", "sfz"}, {"sffz", "sfz"}, {"rf", "sfz"}, {"rfz", "sfz"}};
+        if (const auto found = near.find(text); found != near.end()) {
+            problem("Some dynamics became the nearest ones that Toccata has.");
+            text = found->second;
+        }
+        if (text != "sfz" && std::ranges::find(dynamicLevels(), text) == dynamicLevels().end()) {
+            leaveOut("some dynamics");
+            return;
+        }
+        part.signs.push_back({index, staff, {Mark::Dynamic, at, text}, {}});
+    }
+
+    void readWedge(xml_node node, int index, int staff, Fraction at, RawPart& part)
+    {
+        const std::string type = node.attribute("type").value();
+        const int id = node.attribute("number").as_int(1);
+        if (type == "crescendo" || type == "diminuendo") {
+            m_open[id] = RawPart::Sign{index, staff, {type == "crescendo" ? Mark::Crescendo : Mark::Diminuendo, at}, {}};
+        } else if (type == "stop" && m_open.contains(id)) {
+            RawPart::Sign sign = m_open[id];
+            m_open.erase(id);
+            sign.end = {index, at};
+            part.signs.push_back(sign);
+        }
+    }
+
+    static std::string noteName(xml_node node, const char* step, const char* alter)
+    {
+        std::string out = trimmed(textOf(node.child(step)));
+        const int by = number(node.child(alter), -2, 2, 0);
+        out += std::string(size_t(std::abs(by)), by < 0 ? 'b' : '#');
+        return out;
+    }
+
+    void readHarmony(xml_node node, int index, Fraction now, RawPart& part)
+    {
+        const Fraction at = now + offsetOf(node);
+        const int staff = std::max(1, node.child("staff").text().as_int(1)) - 1;
+        const xml_node kind = node.child("kind");
+        std::string chord;
+        if (textOf(kind) == "none") {
+            chord = "N.C.";
+        } else {
+            chord = noteName(node.child("root"), "root-step", "root-alter");
+            const std::string name = textOf(kind);
+            const auto known = std::ranges::find_if(chordKinds, [&](const auto& k) { return name == k.second; });
+            // The text shows what the other program showed, but it leaves some things to the kind.
+            if (const pugi::xml_attribute text = kind.attribute("text"); text && *text.value())
+                chord += replaced(replaced(replaced(text.value(), "\u266D", "b"), "\u266F", "#"), " ", "");
+            else if (known != std::end(chordKinds))
+                chord += known->first;
+            for (xml_node degree : node.children("degree")) {
+                const std::string value = trimmed(textOf(degree.child("degree-value")));
+                const int alter = number(degree.child("degree-alter"), -2, 2, 0);
+                const std::string sign = alter < 0 ? "b" : alter > 0 ? "#" : "";
+                const std::string type = textOf(degree.child("degree-type"));
+                if (chord.find(sign + value) == std::string::npos)
+                    chord += type == "subtract" ? "no" + value : sign.empty() && type == "add" ? "add" + value : sign + value;
+            }
+            if (const xml_node bass = node.child("bass"))
+                chord += "/" + noteName(bass, "bass-step", "bass-alter");
+        }
+        if (const auto valid = chordFromText(chord))
+            part.signs.push_back({index, staff, {Mark::Chord, at, *valid}, {}});
+        else
+            leaveOut("some chord symbols");
+    }
+
+    void readNote(xml_node node, int index, bool inChord, Fraction start, Fraction length, RawPart& part)
+    {
+        const int staff = std::max(1, node.child("staff").text().as_int(1)) - 1;
+        const int voice = node.child("voice").text().as_int(1);
+        std::vector<Raw>& list = part.music[{index, staff, voice}];
+        if (node.child("unpitched")) {
+            part.hasDrums = true;
+            return;
+        }
+        std::optional<Note> note;
+        if (const xml_node p = node.child("pitch")) {
+            const std::string step = trimmed(textOf(p.child("step")));
+            const size_t s = step.size() == 1 ? std::string("CDEFGAB").find(step) : std::string::npos;
+            const double alter = p.child("alter").text().as_double();
+            if (s == std::string::npos)
+                throw FileError("The file is damaged: bar " + std::to_string(index + 1) + " has a note without a pitch.");
+            if (alter != std::round(alter))
+                problem("Quarter tones were rounded to the nearest semitone.");
+            note = Note{0, Pitch{int(s), int(std::clamp(std::round(alter), -2.0, 2.0)), number(p.child("octave"), -1, 9, 4)}};
+            part.hasNotes = true;
+        }
+        for (xml_node tie : node.children("tie")) {
+            if (note && std::string_view(tie.attribute("type").value()) == "start")
+                note->tiedToNext = true;
+        }
+        if (inChord && !list.empty() && list.back().start == start && !list.back().event.isRest()) {
+            if (note)
+                list.back().event.notes.push_back(*note);
+            readNotations(node.children("notations"), list.back());
+            return;
+        }
+        if (length <= Fraction(0))
+            return;
+        Raw raw;
+        raw.start = start;
+        raw.length = length;
+        if (note)
+            raw.event.notes.push_back(*note);
+        for (xml_node tie : node.children("tie"))
+            raw.tiedInto = raw.tiedInto || std::string_view(tie.attribute("type").value()) == "stop";
+        if (const xml_node change = node.child("time-modification")) {
+            const int actual = number(change.child("actual-notes"), 1, 1000, 1);
+            const int normal = number(change.child("normal-notes"), 1, 1000, 1);
+            raw.inTriplet = 2 * actual == 3 * normal;
+            raw.uneven = !raw.inTriplet && actual != normal;
+        }
+        readNotations(node.children("notations"), raw);
+        if (note)
+            readLyric(node, raw);
+        list.push_back(std::move(raw));
+    }
+
+    void readNotations(pugi::xml_object_range<pugi::xml_named_node_iterator> all, Raw& raw)
+    {
+        for (xml_node notations : all) {
+            for (xml_node what : notations.children()) {
+                const std::string_view type = what.attribute("type").value();
+                if (named(what, "slur")) {
+                    raw.event.slurStart = raw.event.slurStart || type == "start";
+                    raw.event.slurEnd = raw.event.slurEnd || type == "stop";
+                } else if (named(what, "tuplet")) {
+                    raw.tripletEnds = raw.tripletEnds || type == "stop";
+                } else if (named(what, "fermata")) {
+                    raw.event.articulations |= Fermata;
+                } else if (named(what, "articulations")) {
+                    for (xml_node a : what.children())
+                        readArticulation(a.name(), raw.event);
+                } else if (named(what, "ornaments")) {
+                    leaveOut("ornaments");
+                } else if (named(what, "technical")) {
+                    leaveOut("fingerings and playing techniques");
+                } else if (named(what, "arpeggiate") || named(what, "non-arpeggiate")) {
+                    leaveOut("arpeggios");
+                } else if (named(what, "glissando") || named(what, "slide")) {
+                    leaveOut("glissandos");
+                }
+            }
+        }
+    }
+
+    void readArticulation(std::string_view name, Event& event)
+    {
+        if (name == "staccato" || name == "staccatissimo" || name == "spiccato")
+            event.articulations |= Staccato;
+        else if (name == "tenuto")
+            event.articulations |= Tenuto;
+        else if (name == "accent")
+            event.articulations |= Accent;
+        else if (name == "strong-accent")
+            event.articulations |= Marcato;
+        else if (name == "detached-legato")
+            event.articulations |= Staccato | Tenuto;
+        else if (name == "breath-mark" || name == "caesura")
+            leaveOut("breath marks");
+        else
+            leaveOut("some articulations");
+    }
+
+    void readLyric(xml_node node, Raw& raw)
+    {
+        // Only the first verse, which other programs call 1 or give no number.
+        xml_node first;
+        int lowest = 1000;
+        for (xml_node lyric : node.children("lyric")) {
+            const int verse = lyric.attribute("number").as_int(1);
+            if (verse > 1)
+                leaveOut("the second and later verses");
+            if (verse < lowest) {
+                lowest = verse;
+                first = lyric;
+            }
+        }
+        if (!first || lowest > 1)
+            return;
+        std::string text;
+        for (xml_node part : first.children()) {
+            if (named(part, "text"))
+                text += textOf(part);
+            else if (named(part, "elision"))
+                text += "\u203F";
+        }
+        // A space would start another syllable.
+        text = replaced(trimmed(text), " ", "\u00A0");
+        const xml_node extend = first.child("extend");
+        const std::string_view type = extend.attribute("type").value();
+        if (text.empty()) {
+            if (extend)
+                raw.event.lyric = "_";
+            raw.extendEnds = extend && type == "stop";
+            return;
+        }
+        while (text.size() > 1 && text.back() == '-')
+            text.pop_back();
+        const std::string syllabic = textOf(first.child("syllabic"));
+        raw.event.lyric = text == "_" ? "" : text;
+        if (syllabic == "begin" || syllabic == "middle")
+            raw.event.lyric += "-";
+        raw.extends = extend && type != "stop";
+    }
+
+    // Building the score
+
+    Score build(std::vector<RawPart>& parts)
+    {
+        settleBars();
+        std::vector<Instrument> instruments;
+        std::vector<std::vector<int>> stavesOfFile; // for each instrument, the staves of its part
+        std::vector<size_t> partOfFile;
+        for (size_t p = 0; p < parts.size(); ++p) {
+            const int count = std::max(parts[p].clue.staves, int(parts[p].clefs.size()));
+            parts[p].clefs.resize(size_t(count), -1);
+            for (int staff = 0; staff < count; staff += 2) {
+                // A piano has two staves. Further ones, as for an organ, become instruments of their own.
+                Instrument instrument = instrumentFor(parts[p].clue);
+                instrument.twoStaves = staff + 1 < count;
+                instruments.push_back(instrument);
+                stavesOfFile.push_back(instrument.twoStaves ? std::vector{staff, staff + 1} : std::vector{staff});
+                partOfFile.push_back(p);
+            }
+        }
+        Score score = makeScore(instruments, int(m_bars.size()));
+        for (size_t i = 0; i < m_bars.size(); ++i)
+            score.barInfo[i] = m_bars[i].info;
+        if (score.barInfo[0].tempo <= 0)
+            score.barInfo[0].tempo = 120;
+        for (const auto& [index, text] : m_rehearsals) {
+            if (score.rehearsalMark(index) != text)
+                problem("Rehearsal marks became letters in order: A, B, C.");
+        }
+
+        size_t out = 0;
+        for (size_t i = 0; i < instruments.size(); ++i) {
+            const RawPart& part = parts[partOfFile[i]];
+            for (int fileStaff : stavesOfFile[i]) {
+                auto staff = std::make_shared<Staff>(*score.staves[out]);
+                if (const int clef = part.clefs[size_t(fileStaff)]; clef >= 0)
+                    staff->instrument.clef = Clef(clef);
+                if (part.clue.octaveOfClef != -1 && staff->instrument.clef == Clef::Treble8Below)
+                    staff->instrument.clef = Clef::Treble;
+                buildStaff(score, int(out), part, fileStaff, *staff);
+                score.staves[out++] = std::move(staff);
+            }
+        }
+        return withoutBrokenTies(score);
+    }
+
+    // Gives every bar a time signature that its music fits in.
+    void settleBars()
+    {
+        for (size_t i = 0; i < m_bars.size(); ++i) {
+            BarFacts& facts = m_bars[i];
+            const Fraction length = nearest(facts.length);
+            if (length < facts.info.length()) {
+                facts.isPickup = i == 0 && length > Fraction(0);
+                if (facts.isPickup)
+                    problem("The pickup bar starts with rests, because Toccata cannot make it shorter yet.");
+                continue;
+            }
+            facts.isPickup = false;
+            if (length == facts.info.length())
+                continue;
+            BarInfo longer = facts.info;
+            longer.beatUnit = std::clamp(int(length.den()), longer.beatUnit, 16);
+            const Fraction beats = length * Fraction(longer.beatUnit);
+            longer.beats = int(beats.num() / beats.den());
+            if (longer.isValid() && longer.beats <= 32 && longer.length() == length) {
+                facts.info = longer;
+                problem("Bar " + std::to_string(i + 1) + " is longer than its time signature, so it has its own.");
+            } else {
+                problem("Bar " + std::to_string(i + 1) + " was too long and lost its end.");
+            }
+        }
+    }
+
+    Instrument instrumentFor(const Clue& clue)
+    {
+        const std::string name = lower(clue.name);
+        const Instrument* known = nullptr;
+        // Longer names first, so that "Double Bass" is not taken for "Bass".
+        static const std::pair<const char*, const char*> words[] = {
+            {"alto sax", "altosax"}, {"altsax", "altosax"}, {"tenor sax", "tenorsax"}, {"tenorsax", "tenorsax"},
+            {"double bass", "doublebass"}, {"contrabass", "doublebass"}, {"kontrabass", "doublebass"}, {"contrabas", "doublebass"},
+            {"violoncello", "cello"}, {"cello", "cello"}, {"viola", "viola"}, {"altviool", "viola"}, {"bratsche", "viola"},
+            {"violin", "violin"}, {"viool", "violin"}, {"piano", "piano"}, {"klavier", "piano"}, {"clarinet", "clarinet"},
+            {"klarinet", "clarinet"}, {"trumpet", "trumpet"}, {"trompet", "trumpet"}, {"trombone", "trombone"}, {"posaune", "trombone"},
+            {"tuba", "tuba"}, {"horn", "horn"}, {"hoorn", "horn"}, {"flute", "flute"}, {"fluit", "flute"}, {"oboe", "oboe"}, {"hobo", "oboe"},
+            {"bassoon", "bassoon"}, {"fagot", "bassoon"}, {"soprano", "soprano"}, {"tenor", "tenor"}, {"alto", "alto"}};
+        for (const auto& [word, id] : words) {
+            if (!known && name.find(word) != std::string::npos)
+                known = instrumentById(id);
+        }
+        const auto exact = std::ranges::find_if(allInstruments(), [&](const Instrument& i) { return lower(i.name) == name; });
+        if (exact != allInstruments().end())
+            known = &*exact;
+        // A name can mislead: an English horn is no horn. Then the sound decides.
+        if (known && clue.program > 0 && family(clue.program) != family(known->midiProgram))
+            known = nullptr;
+        const auto sameSound = std::ranges::find(allInstruments(), clue.program, &Instrument::midiProgram);
+        if (!known && clue.program != 52 && sameSound != allInstruments().end())
+            known = &*sameSound;
+        Instrument out;
+        const int steps = clue.steps - 7 * clue.octaveOfClef;
+        const int semitones = clue.semitones - 12 * clue.octaveOfClef;
+        if (known) {
+            out = *known;
+        } else {
+            out.id = "imported";
+            out.midiProgram = soundNear(clue.program);
+            if (out.midiProgram != clue.program)
+                problem("\u201C" + clue.name + "\u201D plays with the sound of another instrument.");
+        }
+        out.name = clue.name;
+        // Another size of the same instrument has another range.
+        if (known && semitones != known->writtenSemitones) {
+            out.lowestMidi = 0;
+            out.highestMidi = 127;
+        }
+        out.writtenSteps = steps;
+        out.writtenSemitones = semitones;
+        return out;
+    }
+
+    // Keyboards and guitars, strings, voices, brass, reeds, flutes, others.
+    static int family(int program)
+    {
+        static constexpr int ends[] = {40, 52, 56, 64, 72, 80};
+        return int(std::ranges::upper_bound(ends, program) - std::begin(ends));
+    }
+
+    // The most similar sound that Toccata has.
+    static int soundNear(int program)
+    {
+        static constexpr std::pair<int, int> families[] = {{39, 0}, {41, 40}, {42, 41}, {43, 42}, {44, 43}, {52, 40}, {56, 52},
+            {58, 56}, {59, 57}, {60, 58}, {61, 60}, {64, 56}, {66, 65}, {68, 66}, {70, 68}, {71, 70}, {72, 71}, {80, 73}};
+        for (const auto& [end, sound] : families) {
+            if (program < end)
+                return sound;
+        }
+        return 0;
+    }
+
+    void buildStaff(Score& score, int index, const RawPart& part, int fileStaff, Staff& staff)
+    {
+        std::set<int> voices;
+        for (const auto& [place, list] : part.music) {
+            const auto& [barIndex, s, voice] = place;
+            if (s == fileStaff && std::ranges::any_of(list, [](const Raw& r) { return !r.event.isRest(); }))
+                voices.insert(voice);
+        }
+        // Many programs number the voices of the first staff 1 to 4, of the second 5 to 8. Otherwise
+        // they become the first to the fourth in order.
+        const int lowest = 4 * fileStaff + 1;
+        const bool numbered = !voices.empty() && *voices.begin() >= lowest && *voices.rbegin() < lowest + maxVoices;
+        std::vector<Bar> bars(m_bars.size());
+        size_t next = 0;
+        for (int fileVoice : voices) {
+            const size_t v = numbered ? size_t(fileVoice - lowest) : next++;
+            if (v >= size_t(maxVoices)) {
+                problem("A staff has more than four voices. The later ones were left out.");
+                break;
+            }
+            bool holds = false;
+            for (size_t b = 0; b < m_bars.size(); ++b) {
+                const auto found = part.music.find({int(b), fileStaff, fileVoice});
+                if (found == part.music.end() || std::ranges::none_of(found->second, [](const Raw& r) { return !r.event.isRest(); })) {
+                    holds = false;
+                    continue;
+                }
+                bars[b].voices.resize(std::max(bars[b].voices.size(), v + 1));
+                bars[b].voices[v] = buildVoice(score, index, part.clue.octaveOfClef, int(b), found->second, holds);
+            }
+        }
+        const Fraction shift = pickupShift();
+        for (const RawPart::Sign& sign : part.signs) {
+            if (sign.staff != fileStaff)
+                continue;
+            const auto place = [&](int barIndex, Fraction at) { return nearest(std::max(Fraction(0), at + (barIndex == 0 ? shift : 0))); };
+            const Fraction length = m_bars[size_t(sign.bar)].info.length();
+            Mark mark = sign.mark;
+            mark.at = place(sign.bar, mark.at);
+            int barIndex = sign.bar;
+            if (mark.at >= length) {
+                if (mark.isHairpin() && barIndex + 1 < int(m_bars.size())) {
+                    ++barIndex;
+                    mark.at = 0;
+                } else {
+                    mark.at = length - Fraction(1, 4) > Fraction(0) ? length - Fraction(1, 4) : Fraction(0);
+                }
+            }
+            if (mark.isHairpin()) {
+                const Moment end{sign.end.bar, std::min(place(sign.end.bar, sign.end.offset), m_bars[size_t(sign.end.bar)].info.length())};
+                if (end <= Moment{barIndex, mark.at})
+                    continue;
+                mark.length = distance(score, {barIndex, mark.at}, end);
+            }
+            if (mark.kind == Mark::Chord) {
+                const Pitch middleC{0, 0, 4};
+                const Pitch sound = score.sounding(index, barIndex, middleC);
+                mark.text = transposeChord(mark.text, sound.diatonic() - middleC.diatonic(), sound.midi() - middleC.midi());
+            }
+            std::vector<Mark>& marks = bars[size_t(barIndex)].marks;
+            // One of a kind at a moment.
+            if (std::ranges::none_of(marks, [&](const Mark& m) { return m.at == mark.at && (m.kind == mark.kind || (m.isHairpin() && mark.isHairpin())); }))
+                marks.push_back(mark);
+        }
+        for (size_t b = 0; b < bars.size(); ++b) {
+            std::ranges::stable_sort(bars[b].marks, {}, [](const Mark& m) { return std::pair(m.at, int(m.kind)); });
+            while (bars[b].voices.size() > 1 && bars[b].voices.back().events.empty())
+                bars[b].voices.pop_back();
+            staff.bars[b] = std::make_shared<const Bar>(std::move(bars[b]));
+        }
+    }
+
+    // How far the music of a pickup bar moves to the right.
+    Fraction pickupShift() const
+    {
+        return m_bars[0].isPickup ? m_bars[0].info.length() - nearest(m_bars[0].length) : Fraction(0);
+    }
+
+    Voice buildVoice(Score& score, int staff, int octaveOfClef, int barIndex, std::vector<Raw> list, bool& holds)
+    {
+        std::ranges::stable_sort(list, {}, &Raw::start);
+        const Fraction length = m_bars[size_t(barIndex)].info.length();
+        if (barIndex == 0) {
+            for (Raw& raw : list)
+                raw.start += pickupShift();
+        }
+        Voice voice;
+        Fraction now;
+        const auto rest = [&](Fraction until) {
+            for (const Duration& d : durationsFor(until - now))
+                voice.events.push_back({score.nextId++, d, {}});
+            now = std::max(now, until);
+        };
+        const auto finish = [&](Raw& raw) {
+            Event& event = raw.event;
+            for (Note& note : event.notes) {
+                note.id = score.nextId++;
+                // As it stands on the page, which leaves out an octave that the clef adds.
+                const Pitch page = transposeBy(note.pitch(), -7 * octaveOfClef, -12 * octaveOfClef);
+                note.content = score.sounding(staff, barIndex, page);
+            }
+            std::erase_if(event.notes, [](const Note& n) { return n.pitch().midi() < 0 || n.pitch().midi() > 127; });
+            std::ranges::stable_sort(event.notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+            const auto same = std::ranges::unique(event.notes, {}, [](const Note& n) { return std::pair(n.pitch().diatonic(), n.pitch().alter); });
+            event.notes.erase(same.begin(), same.end());
+            if (event.isRest()) {
+                event = Event{};
+                holds = false;
+                return;
+            }
+            // A held syllable goes on until the next one or a rest.
+            if (event.lyric.empty() && holds && !raw.tiedInto)
+                event.lyric = "_";
+            holds = !raw.extendEnds && (raw.extends || (holds && (event.lyric == "_" || event.lyric.empty())));
+        };
+        for (size_t i = 0; i < list.size();) {
+            // A whole triplet, if there is one here and it can be written.
+            if (list[i].inTriplet && list[i].start >= now) {
+                size_t end = i;
+                Fraction total;
+                size_t best = 0; // where it ends: at its bracket, or else as soon as it is a note value
+                Fraction bestTotal;
+                bool marked = false;
+                while (!marked && end < list.size() && list[end].inTriplet && list[end].start == list[i].start + total) {
+                    const auto written = Duration::fromLength(list[end].length * Fraction(3, 2));
+                    if (!written || !written->length().isMultipleOf(grid))
+                        break;
+                    total += list[end].length;
+                    marked = list[end++].tripletEnds;
+                    const bool even = total.num() == 1 && (total.den() & (total.den() - 1)) == 0;
+                    if (total.isMultipleOf(grid) && (marked || (even && best == 0))) {
+                        best = end;
+                        bestTotal = total;
+                    }
+                }
+                const bool whole = best > 0;
+                end = best;
+                total = bestTotal;
+                if (whole && list[i].start.isMultipleOf(grid) && list[i].start + total <= length) {
+                    rest(list[i].start);
+                    const Id triplet = score.nextId++;
+                    for (; i < end; ++i) {
+                        finish(list[i]);
+                        Event event = std::move(list[i].event);
+                        event.id = score.nextId++;
+                        event.triplet = triplet;
+                        event.duration = *Duration::fromLength(list[i].length * Fraction(3, 2));
+                        now += list[i].length;
+                        voice.events.push_back(std::move(event));
+                    }
+                    continue;
+                }
+            }
+            Raw& raw = list[i++];
+            const Fraction start = std::max(now, nearest(raw.start));
+            const Fraction end = std::min(length, nearest(raw.start + raw.length));
+            if (start != raw.start || nearest(raw.start + raw.length) != raw.start + raw.length || raw.uneven || raw.inTriplet) {
+                if (raw.uneven || raw.inTriplet)
+                    m_uneven.insert(barIndex + 1);
+                else
+                    problem("Some very short or overlapping notes in bar " + std::to_string(barIndex + 1) + " were moved a little.");
+            }
+            if (end <= start)
+                continue;
+            rest(start);
+            finish(raw);
+            // A length without a note value of its own becomes several notes with ties.
+            const std::vector<Duration> durations = durationsFor(end - start);
+            for (size_t d = 0; d < durations.size(); ++d) {
+                Event event = raw.event;
+                event.id = score.nextId++;
+                event.duration = durations[d];
+                const bool isLast = d + 1 == durations.size();
+                for (Note& note : event.notes) {
+                    if (d > 0)
+                        note.id = score.nextId++;
+                    note.tiedToNext = note.tiedToNext || !isLast;
+                }
+                if (d > 0) {
+                    event.lyric.clear();
+                    event.articulations = 0;
+                    event.slurStart = false;
+                }
+                if (!isLast)
+                    event.slurEnd = false;
+                voice.events.push_back(std::move(event));
+            }
+            now = end;
+        }
+        rest(length);
+        if (!m_uneven.empty()) {
+            std::string bars;
+            for (int b : m_uneven)
+                bars += (bars.empty() ? "" : ", ") + std::to_string(b);
+            std::erase_if(m_problems, [](const std::string& p) { return p.starts_with("Groups such as"); });
+            problem("Groups such as quintuplets became ordinary notes that come close. Check bar " + bars + ".");
+        }
+        return voice;
+    }
+
+    std::vector<std::string> m_problems;
+    std::map<std::string, int> m_left; // what was left out, and how often
+    std::set<int> m_uneven;
+    std::vector<BarFacts> m_bars;
+    std::map<int, std::string> m_rehearsals;
+    std::map<int, RawPart::Sign> m_open; // hairpins without an end so far
+    int m_divisions = 1;
+    bool m_hasTime = false;
+};
+
+} // namespace
+
+Imported readMusicXml(std::string_view data)
+{
+    std::string unpacked;
+    if (data.starts_with("PK")) {
+        unpacked = unpackMxl(data);
+        data = unpacked;
+    }
+    pugi::xml_document xml;
+    if (!xml.load_buffer(data.data(), data.size()))
+        throw FileError("This is not a complete MusicXML file.");
+    if (xml.child("score-timewise"))
+        throw FileError("This is an unusual kind of MusicXML, ordered by bar. Export it again as \u201Cpartwise\u201D.");
+    const xml_node root = xml.child("score-partwise");
+    if (!root)
+        throw FileError("This is not a MusicXML score.");
+    return Reader().read(root);
+}
+
+} // namespace toccata
