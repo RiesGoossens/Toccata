@@ -170,11 +170,11 @@ TEST_CASE("MusicXML out and in by keyboard alone", "[exchange]")
     CHECK(app.c().message() == "Exported to Out.musicxml.");
     REQUIRE(contentOf(wanted).contains("<score-partwise"));
 
-    app.keys.type("p"); // a change, so opening asks to save
+    app.keys.type("p");
     app.keys.press(Qt::Key_A, Qt::ControlModifier);
     app.keys.press(Qt::Key_Delete);
-    app.keys.press(Qt::Key_O, Qt::ControlModifier);
-    app.keys.type("d");
+    app.keys.press(Qt::Key_O, Qt::ControlModifier); // in a tab of its own
+    CHECK(app.c().tabs().size() == 2);
     CHECK(app.part() == part);
     CHECK(app.c().hasUnsavedChanges());
     CHECK(app.c().message().startsWith("Imported Out.musicxml."));
@@ -189,14 +189,14 @@ TEST_CASE("MusicXML out and in by keyboard alone", "[exchange]")
 
     // What could not be taken over is told.
     QByteArray other = before;
-    other.replace("<type>quarter</type>", "<type>quarter</type><notations><ornaments><trill-mark/></ornaments></notations>");
+    other.replace("<type>quarter</type>", "<type>quarter</type><notations><arpeggiate/></notations>");
     QFile file(folder.filePath(QStringLiteral("Other.xml")));
     REQUIRE(file.open(QIODevice::WriteOnly));
     file.write(other);
     file.close();
     wanted = file.fileName();
     app.keys.press(Qt::Key_O, Qt::ControlModifier);
-    CHECK(app.c().choice().value(QStringLiteral("text")).toString().contains("ornaments"));
+    CHECK(app.c().choice().value(QStringLiteral("text")).toString().contains("arpeggios"));
     QTest::qWait(50);
     save(app.window.window(), "33-imported.png");
     app.keys.enter();
@@ -207,8 +207,8 @@ TEST_CASE("MusicXML out and in by keyboard alone", "[exchange]")
     file.write("<score-partwise>");
     file.close();
     app.keys.press(Qt::Key_O, Qt::ControlModifier);
-    app.keys.type("d");
     CHECK(app.c().messageIsError());
+    CHECK(app.c().tabs().size() == 3);
     CHECK(app.part() == part);
 }
 

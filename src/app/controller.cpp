@@ -54,25 +54,73 @@ Controller::Controller(AppOptions options, QObject* parent)
     m_autosaveTimer.setSingleShot(true);
     m_autosaveTimer.setInterval(2000);
     connect(&m_autosaveTimer, &QTimer::timeout, this, &Controller::autosave);
-    m_saved = m_editor.score();
     refreshStart();
     if (!m_options.startScreen)
-        showScore(emptyScore(), {}, true);
+        addScore(emptyScore(), {}, true);
     if (!m_options.file.isEmpty())
         openFile(QFileInfo(m_options.file).absoluteFilePath());
 }
 
-QString Controller::documentName() const
+const Score& Controller::scoreOf(const OpenScore& open) const
 {
-    if (!m_path.isEmpty())
-        return QFileInfo(m_path).completeBaseName();
-    const std::string& title = m_editor.score().title;
-    return title.empty() ? tr("Untitled") : QString::fromStdString(title);
+    return &open == &now() ? m_editor.score() : open.session.doc.score;
+}
+
+bool Controller::isUnsaved(const OpenScore& open) const
+{
+    return !(open.saved && open.saved->isSameVersion(scoreOf(open)));
+}
+
+QString Controller::nameOf(const OpenScore& open) const
+{
+    if (!open.path.isEmpty())
+        return QFileInfo(open.path).completeBaseName();
+    const std::string& title = scoreOf(open).title;
+    if (!title.empty())
+        return QString::fromStdString(title);
+    return open.number > 1 ? tr("Untitled %1").arg(open.number) : tr("Untitled");
+}
+
+int Controller::tabOf(int scoreId) const
+{
+    const auto found = std::ranges::find(m_open, scoreId, &OpenScore::id);
+    return found == m_open.end() ? -1 : int(found - m_open.begin());
+}
+
+int Controller::tabWithFile(const QString& path) const
+{
+    // QFileInfo compares files, not how their names are written.
+    const auto found = std::ranges::find_if(m_open, [&](const OpenScore& open) {
+        return !open.path.isEmpty() && (open.path == path || QFileInfo(open.path) == QFileInfo(path));
+    });
+    return found == m_open.end() ? -1 : int(found - m_open.begin());
+}
+
+QString Controller::documentName() const { return m_open.empty() ? tr("Untitled") : nameOf(now()); }
+
+QVariantList Controller::tabs() const
+{
+    QVariantList out;
+    for (const OpenScore& open : m_open) {
+        QString name = nameOf(open);
+        // The same file name twice: the folder says which is which.
+        const bool twice = !open.path.isEmpty() && std::ranges::any_of(m_open, [&](const OpenScore& other) {
+            return &other != &open && !other.path.isEmpty() && nameOf(other).compare(name, Qt::CaseInsensitive) == 0;
+        });
+        if (twice)
+            name = tr("%1 (%2)").arg(name, QFileInfo(open.path).dir().dirName());
+        out.append(QVariantMap{{QStringLiteral("id"), open.id},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("detail"), open.path.isEmpty() ? tr("Not saved yet") : QDir::toNativeSeparators(open.path)},
+                               {QStringLiteral("unsaved"), isUnsaved(open)}});
+    }
+    return out;
 }
 
 QString Controller::suggestedFile(const QString& name) const
 {
-    return (m_path.isEmpty() ? QString() : QFileInfo(m_path).path() + u'/') + Documents::fileName(name);
+    const QString path = m_open.empty() ? QString() : now().path;
+    return (path.isEmpty() ? QString() : QFileInfo(path).path() + u'/') + Documents::fileName(name);
 }
 
 QString Controller::windowTitle() const
@@ -252,7 +300,7 @@ void Controller::update()
     if (playing() && !m_timer)
         m_timer = startTimer(50);
     if (hasUnsavedChanges() && !m_autosaveTimer.isActive()
-        && !(m_autosaved && m_autosaved->isSameVersion(m_editor.score())))
+        && !(now().autosaved && now().autosaved->isSameVersion(m_editor.score())))
         m_autosaveTimer.start();
     Q_EMIT changed();
     speak();
@@ -303,7 +351,7 @@ void Controller::choose(int button)
 
 bool Controller::hasUnsavedChanges() const
 {
-    return m_hasScore && !(m_saved && m_saved->isSameVersion(m_editor.score()));
+    return !m_open.empty() && isUnsaved(now());
 }
 
 void Controller::leaveScore(const Action& next)
@@ -320,10 +368,10 @@ void Controller::leaveScore(const Action& next)
 
 void Controller::saveThen(const Action& next)
 {
-    if (m_path.isEmpty())
+    if (now().path.isEmpty())
         chooseScore(true, next);
     else
-        saveTo(m_path, next);
+        saveTo(now().path, next);
 }
 
 void Controller::chooseScore(bool saving, const Action& next)
@@ -375,16 +423,20 @@ void Controller::fileCancelled()
 
 void Controller::saveTo(const QString& path, const Action& next)
 {
+    if (const int tab = tabWithFile(path); tab >= 0 && tab != m_current) {
+        notify(tr("Not saved. %1 is open in another tab. Close it first, or choose another name.").arg(QFileInfo(path).fileName()), true);
+        return;
+    }
     const Score score = m_editor.score();
     if (const QString error = Documents::save(path, score); !error.isEmpty()) {
         notify(error, true);
         return;
     }
-    m_path = path;
-    m_saved = score;
+    now().path = path;
+    now().saved = score;
     m_autosaveTimer.stop();
-    m_autosaved.reset();
-    m_documents.clearRecovery();
+    now().autosaved.reset();
+    now().copy->clear();
     m_documents.addRecent(path);
     notify(tr("Saved %1.").arg(QFileInfo(path).fileName()));
     if (next)
@@ -393,6 +445,11 @@ void Controller::saveTo(const QString& path, const Action& next)
 
 bool Controller::openFile(const QString& path)
 {
+    if (const int tab = tabWithFile(path); tab >= 0) {
+        show(tab);
+        notify(tr("%1 was open already.").arg(QFileInfo(path).fileName()));
+        return true;
+    }
     Score score;
     QStringList remarks;
     if (const QString error = Documents::load(path, score, &remarks); !error.isEmpty()) {
@@ -401,7 +458,7 @@ bool Controller::openFile(const QString& path)
     }
     if (Documents::isImport(path)) {
         // The other program's file stays as it is, so this is new work.
-        showScore(std::move(score), {}, false);
+        addScore(std::move(score), {}, false);
         const QString name = QFileInfo(path).fileName();
         if (remarks.isEmpty()) {
             notify(tr("Imported %1. Press %2 to save it as a Toccata score.").arg(name, keyFor("file.save")));
@@ -415,43 +472,154 @@ bool Controller::openFile(const QString& path)
         }
         return true;
     }
-    showScore(std::move(score), path, true);
+    addScore(std::move(score), path, true);
     m_documents.addRecent(path);
     return true;
 }
 
-void Controller::recover(const Documents::Recovered& copy)
+void Controller::recover(const QList<Documents::Recovered>& copies)
 {
-    Score score;
-    if (const QString error = Documents::load(copy.file, score); !error.isEmpty()) {
-        notify(error, true);
-        return;
+    const int first = int(m_open.size());
+    QString problem;
+    for (const Documents::Recovered& copy : copies) {
+        Score score;
+        if (const QString error = Documents::load(copy.file, score); !error.isEmpty()) {
+            problem = error;
+            continue;
+        }
+        // Of two copies of one file, the newest keeps its name. The other one gets a new name when it is saved.
+        addScore(std::move(score), tabWithFile(copy.original) < 0 ? copy.original : QString(), false);
+        // The old copy goes only once this session has its own.
+        autosave();
+        if (now().autosaved)
+            Documents::discard(copy);
+        else
+            problem = m_notice;
     }
-    showScore(std::move(score), copy.original, false);
-    // The old copy goes only once this session has its own.
-    autosave();
-    if (m_autosaved) {
-        Documents::discard(copy);
-        notify(tr("Recovered. Press %1 to save it.").arg(keyFor("file.save")));
-    }
+    const int count = int(m_open.size()) - first;
+    if (count > 0)
+        show(first);
+    if (!problem.isEmpty())
+        notify(problem, true);
+    else
+        notify(count > 1 ? tr("Recovered %1 scores. Press %2 in each of them to save it.").arg(count).arg(keyFor("file.save"))
+                         : tr("Recovered. Press %1 to save it.").arg(keyFor("file.save")));
 }
 
-void Controller::showScore(Score score, const QString& path, bool isSaved)
+void Controller::putAside()
 {
-    m_autosaveTimer.stop();
-    m_autosaved.reset();
-    m_documents.clearRecovery();
     m_input.reset();
     m_notice.clear();
+    m_autosaveTimer.stop();
+    if (m_open.empty())
+        return;
+    if (!(now().autosaved && now().autosaved->isSameVersion(m_editor.score())))
+        autosave();
+    m_editor.swap(now().session);
+}
+
+void Controller::addScore(Score score, const QString& path, bool isSaved)
+{
+    putAside();
+    int number = 1;
+    while (path.isEmpty() && std::ranges::any_of(m_open, [&](const OpenScore& open) { return open.path.isEmpty() && open.number == number; }))
+        ++number;
     m_editor.open(std::move(score));
-    m_path = path;
-    m_saved.reset();
+    m_current = int(m_open.size());
+    OpenScore& open = m_open.emplace_back();
+    open.id = ++m_lastId;
+    open.number = number;
+    open.path = path;
+    open.copy = m_documents.newCopy();
     if (isSaved)
-        m_saved = m_editor.score();
-    m_hasScore = true;
+        open.saved = m_editor.score();
     m_page = ScorePage;
     m_overlay = NoOverlay;
     m_spoken.clear();
+}
+
+void Controller::show(int tab)
+{
+    m_page = ScorePage;
+    m_overlay = NoOverlay;
+    if (tab == m_current)
+        return;
+    putAside();
+    m_current = tab;
+    m_editor.swap(now().session);
+    m_spoken.clear();
+}
+
+void Controller::remove(int tab)
+{
+    m_open[size_t(tab)].copy->clear();
+    if (tab != m_current) {
+        m_open.erase(m_open.begin() + tab);
+        m_current -= tab < m_current;
+        return;
+    }
+    // The one after it takes its place, or else the one before.
+    m_input.reset();
+    m_autosaveTimer.stop();
+    m_open.erase(m_open.begin() + tab);
+    m_current = std::max(0, std::min(tab, int(m_open.size()) - 1));
+    if (m_open.empty()) {
+        m_editor.open(emptyScore());
+        m_page = StartPage;
+        refreshStart();
+    } else {
+        Editor::Session closed = std::exchange(now().session, {});
+        m_editor.swap(closed);
+    }
+    m_spoken.clear();
+}
+
+void Controller::closeScore()
+{
+    if (m_open.empty())
+        return;
+    const QString name = documentName();
+    leaveScore([this, name, id = scoreId()] {
+        if (const int tab = tabOf(id); tab >= 0)
+            remove(tab);
+        notify(tr("Closed %1.").arg(name));
+    });
+}
+
+void Controller::turnScore(int by)
+{
+    const int count = int(m_open.size());
+    if (count < 2) {
+        notify(tr("No other score is open."), true);
+        return;
+    }
+    const int tab = ((m_current + by) % count + count) % count;
+    show(tab);
+    notify(tr("%1, score %2 of %3").arg(tabs()[tab].toMap()[QStringLiteral("name")].toString()).arg(tab + 1).arg(count));
+}
+
+void Controller::showTab(int scoreId)
+{
+    const int tab = tabOf(scoreId);
+    if (tab < 0 || waits())
+        return;
+    show(tab);
+    update();
+}
+
+void Controller::closeTab(int scoreId)
+{
+    const int tab = tabOf(scoreId);
+    if (tab < 0 || waits())
+        return;
+    m_notice.clear();
+    if (tab != m_current && !isUnsaved(m_open[size_t(tab)])) {
+        remove(tab);
+    } else {
+        show(tab); // what the question is about
+        closeScore();
+    }
+    update();
 }
 
 void Controller::autosave()
@@ -459,26 +627,21 @@ void Controller::autosave()
     if (!hasUnsavedChanges())
         return;
     const Score score = m_editor.score();
-    if (const QString error = m_documents.writeRecovery(score, m_path); !error.isEmpty()) {
+    if (const QString error = now().copy->write(score, now().path); !error.isEmpty()) {
         notify(tr("The recovery copy could not be written, so save your work. %1").arg(error), true);
         Q_EMIT changed();
         return;
     }
-    m_autosaved = score;
+    now().autosaved = score;
 }
 
 void Controller::newScore()
 {
-    leaveScore([this] {
-        m_page = NewScorePage;
-        m_overlay = NoOverlay;
-    });
+    m_page = NewScorePage;
+    m_overlay = NoOverlay;
 }
 
-void Controller::open()
-{
-    leaveScore([this] { chooseScore(false, {}); });
-}
+void Controller::open() { chooseScore(false, {}); }
 
 void Controller::save()
 {
@@ -510,24 +673,39 @@ bool Controller::readyToClose()
     if (m_choice)
         return false;
     m_keys.cancelCapture();
-    if (m_closing || !hasUnsavedChanges()) {
-        m_autosaveTimer.stop();
-        m_documents.clearRecovery(); // it may hold changes that were undone since
-        return true;
+    if (!m_closing && std::ranges::any_of(m_open, [this](const OpenScore& open) { return isUnsaved(open); })) {
+        leaveAll({});
+        return false;
     }
-    leaveScore([this] {
-        m_closing = true;
-        m_autosaveTimer.stop();
-        m_documents.clearRecovery();
-        Q_EMIT closeNow();
-    });
-    return false;
+    m_autosaveTimer.stop();
+    for (OpenScore& open : m_open)
+        open.copy->clear(); // it may hold changes that were undone since
+    return true;
+}
+
+void Controller::leaveAll(const QList<int>& givenUp)
+{
+    // The one that is shown comes first, then the others in the order of the tabs.
+    for (int i = 0; i < int(m_open.size()); ++i) {
+        const int tab = (m_current + i) % int(m_open.size());
+        const int id = m_open[size_t(tab)].id;
+        if (givenUp.contains(id) || !isUnsaved(m_open[size_t(tab)]))
+            continue;
+        if (tab != m_current)
+            show(tab);
+        leaveScore([this, given = givenUp + QList<int>{id}] { leaveAll(given); });
+        return;
+    }
+    m_closing = true;
+    Q_EMIT closeNow();
 }
 
 void Controller::refreshStart()
 {
     m_recovered = m_documents.recovered();
     m_startItems.clear();
+    if (m_recovered.size() > 1)
+        m_startItems.append(item("recoverAll", tr("Recover all %1 scores").arg(m_recovered.size()), tr("Each opens in its own tab"), QStringLiteral("R")));
     for (const Documents::Recovered& copy : m_recovered) {
         const QString when = QLocale().toString(copy.when, QLocale::ShortFormat);
         m_startItems.append(item("recovered", tr("Recover %1").arg(copy.title),
@@ -556,7 +734,9 @@ void Controller::activateStartItem(int index)
     const QVariantMap chosen = m_startItems[index].toMap();
     const QString kind = chosen.value(QStringLiteral("kind")).toString();
     if (kind == QLatin1String("recovered"))
-        recover(m_recovered[index]);
+        recover({m_recovered[index - (m_recovered.size() > 1)]});
+    else if (kind == QLatin1String("recoverAll"))
+        recover(m_recovered);
     else if (kind == QLatin1String("new"))
         newScore();
     else if (kind == QLatin1String("open"))
@@ -568,6 +748,8 @@ void Controller::activateStartItem(int index)
 
 void Controller::discardStartItem(int index)
 {
+    if (m_recovered.size() > 1)
+        --index; // the first item is for all of them
     if (index < 0 || index >= m_recovered.size() || m_choice)
         return;
     const Documents::Recovered copy = m_recovered[index];
@@ -621,7 +803,7 @@ QVariantMap Controller::createScore(const QVariantMap& form)
     score.title = text("title").toStdString();
     score.composer = text("composer").toStdString();
     score.barInfo[0].tempo = tempo;
-    showScore(std::move(score), {}, true);
+    addScore(std::move(score), {}, true);
     update();
     return {};
 }
@@ -914,7 +1096,7 @@ void Controller::speak()
 
 void Controller::cancelNewScore()
 {
-    m_page = m_hasScore ? ScorePage : StartPage;
+    m_page = m_open.empty() ? StartPage : ScorePage;
     update();
 }
 

@@ -94,6 +94,10 @@ public:
 
     // Starts over with another score. Copied music and note length stay.
     void open(Score score);
+    // Puts a score aside, with its undo history and where the user is in it, and goes on with the one
+    // that was kept there.
+    struct Session;
+    void swap(Session& kept);
 
     Document doc;
     Mode mode = Mode::Edit;
@@ -126,6 +130,14 @@ public:
 private:
     std::vector<Document> m_undo;
     std::vector<Document> m_redo;
+};
+
+struct Editor::Session {
+    Document doc;
+    Mode mode = Mode::Edit;
+    std::optional<Anchor> anchor;
+    std::vector<Document> undo;
+    std::vector<Document> redo;
 };
 
 } // namespace toccata

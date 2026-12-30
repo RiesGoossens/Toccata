@@ -24,6 +24,19 @@ void Editor::open(Score score)
     m_redo.clear();
 }
 
+void Editor::swap(Session& kept)
+{
+    if (transport)
+        transport->stop();
+    std::swap(doc, kept.doc);
+    std::swap(mode, kept.mode);
+    std::swap(anchor, kept.anchor);
+    m_undo.swap(kept.undo);
+    m_redo.swap(kept.redo);
+    inputAccidental.reset();
+    inputTriplet = false;
+}
+
 Moment Editor::currentMoment() const
 {
     return mode == Mode::Write && doc.lastEntered ? *doc.lastEntered : doc.cursor;

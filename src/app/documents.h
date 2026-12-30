@@ -13,7 +13,6 @@ class Documents {
 public:
     // `folder` holds the app's own data, not the user's scores.
     explicit Documents(const QString& folder);
-    ~Documents();
 
     // These return an error for the user, or an empty string.
     // `remarks` gets what was changed in a file of another program.
@@ -30,19 +29,28 @@ public:
         QString original; // the user's own file, or empty if it was never saved
         QDateTime when;
     };
-    // Leaves out the copies of other windows that are still open.
+    // Leaves out the copies of scores that are open now, here or in another window. Newest first.
     QList<Recovered> recovered() const;
-    QString writeRecovery(const Score& score, const QString& original);
-    void clearRecovery();
     static void discard(const Recovered& copy);
+
+    // The recovery copy of one open score. It stays when the app ends, unless it is cleared.
+    class Copy {
+    public:
+        explicit Copy(const QString& folder);
+        QString write(const Score& score, const QString& original);
+        void clear();
+
+    private:
+        QString m_file; // without the ending
+        std::unique_ptr<QLockFile> m_lock; // says that the score is still open
+    };
+    std::unique_ptr<Copy> newCopy() const;
 
     QStringList recent() const; // newest first, without files that are gone
     void addRecent(const QString& path);
 
 private:
     QString m_folder;
-    QString m_recovery; // this session's copy, without the ending
-    std::unique_ptr<QLockFile> m_lock; // says that this session is alive
 };
 
 } // namespace toccata

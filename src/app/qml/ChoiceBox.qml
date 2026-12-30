@@ -17,6 +17,10 @@ FocusScope {
     Accessible.role: Accessible.Dialog
     Accessible.name: app.choice.text ?? ""
 
+    // One question can follow another in the same window.
+    readonly property string words: app.choice.text ?? ""
+    onWordsChanged: if (words !== "" && activeFocus) Accessible.announce(words, Accessible.Assertive)
+
     Keys.onPressed: event => {
         event.accepted = true
         for (let i = 0; i < buttons.length; ++i) {

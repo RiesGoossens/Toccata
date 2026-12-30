@@ -2,6 +2,25 @@
 
 The newest version is at the top. The keys are the standard ones; the bar at the bottom of the window shows yours.
 
+## 0.7.0: Several scores at once, repeats and ornaments
+
+**New**
+- **Several open scores**, each in its own tab above the page. `Ctrl+Tab` and `Ctrl+Shift+Tab` go to the next and the previous one, and a click works too. Each score keeps its own undo history, place and unsaved changes, and you can copy from one to another. A dot marks a score that is not saved.
+- **Close a score** with `Ctrl+W`, the × on its tab or the middle mouse button. After the last one you are back at the start screen.
+- After a crash, **Recover all scores** opens everything that was not saved, each in its own tab.
+- **Repeats**: `/` `R` around the selected bars, or `/` `[` and `/` `]` for the start and the end. `/` `X` plays them more than twice. First, second and third endings are `/` `1`, `/` `2` and `/` `3`.
+- **Segno, coda, Fine** and the jumps that go with them, such as D.C. al Fine and D.S. al Coda. They are all under `/`, then the key shown at the bottom.
+- **Pickup bar**: `/` `P`, then the number of beats, such as `1`. The bar after it is bar 1.
+- **Clef changes** anywhere in a bar: `/`, then `T` treble, `B` bass, `A` alto or `N` tenor. `/` `0` removes one.
+- **Grace notes** before a note: `;` `G`, then for example `D E`. `;` `H` turns the slash on or off.
+- **Ornaments**: `;`, then `W` trill, `P` short trill, `O` mordent, `N` turn or `I` inverted turn.
+- You hear all of this when you play the score, and it goes in and out of MusicXML files, which left it out until now.
+
+**Changed**
+- New score, opening a file and importing no longer ask to save first, because the score you were in stays open.
+- When you leave Toccata, it asks about each score with unsaved changes. Cancel keeps everything open.
+- Scores saved with this version do not open in older versions of Toccata. Your older files open as before.
+
 ## 0.6.0: A new look
 
 **New**

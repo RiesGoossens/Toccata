@@ -4,6 +4,7 @@
 
 #include <QQuickPaintedItem>
 #include <QTimer>
+#include <map>
 
 namespace toccata {
 
@@ -86,6 +87,8 @@ private:
     std::optional<Score> m_laidOut; // what the book shows, and how
     PrintScreen::Format m_format;
     QPointF m_scroll; // in pixels
+    int m_scoreId = 0;
+    std::map<int, QPointF> m_scrolls; // where the other open scores were
     QRectF m_playMarker;
     QTimer m_playTimer;
     std::optional<QPointF> m_pointer; // while the mouse is in use over the score
