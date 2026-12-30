@@ -38,6 +38,16 @@ jobs:
           # The cache leaves out the packages' licence files, which the download must include.
           cache: false
       - run: pixi run test
+        env:
+          TOCCATA_SCREENSHOTS: ${{ runner.temp }}
+      # Shows what Windows really prints.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: For-developers-test-pictures
+          path: |
+            ${{ runner.temp }}/*.png
+            ${{ runner.temp }}/printed.pdf
+          retention-days: 7
       - run: pixi run package
       - name: Read the version
         id: version
