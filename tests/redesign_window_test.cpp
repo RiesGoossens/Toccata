@@ -328,6 +328,58 @@ TEST_CASE("Themes and score paper by keyboard, remembered", "[redesign]")
     CHECK(app.c().view().theme() == Appearance::System);
 }
 
+namespace {
+
+// What happened to the score during a click, for the report of a check that fails.
+class ClickLog : public QObject {
+public:
+    ClickLog(App& app, ScoreView* view)
+        : m_app(app)
+        , m_view(view)
+    {
+        view->installEventFilter(this);
+        connect(view, &QQuickItem::heightChanged, this, [this] { add("height"); });
+        connect(view, &QQuickItem::widthChanged, this, [this] { add("width"); });
+    }
+    void add(const char* what)
+    {
+        const Document& doc = m_app.c().editor().doc;
+        const QPointF origin = m_view->toItem({0, 0});
+        m_text += QStringLiteral("%1: score %2 by %3, first page at %4, %5, cursor in bar %6 at %7 of staff %8\n")
+                      .arg(QLatin1String(what))
+                      .arg(m_view->width())
+                      .arg(m_view->height())
+                      .arg(origin.x())
+                      .arg(origin.y())
+                      .arg(doc.cursor.bar)
+                      .arg(doc.cursor.offset.toDouble())
+                      .arg(doc.staff);
+    }
+    void clear() { m_text.clear(); }
+    std::string text() const { return m_text.toStdString(); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* event) override
+    {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            m_text += QStringLiteral("mouse event %1 at %2, %3, buttons %4\n")
+                          .arg(int(event->type()))
+                          .arg(mouse->position().x())
+                          .arg(mouse->position().y())
+                          .arg(int(mouse->buttons()));
+        }
+        return false;
+    }
+
+private:
+    App& m_app;
+    ScoreView* m_view;
+    QString m_text;
+};
+
+} // namespace
+
 TEST_CASE("Pages on the screen are the printed ones, and the cursor stays in view", "[redesign]")
 {
     QTemporaryDir folder;
@@ -350,6 +402,7 @@ TEST_CASE("Pages on the screen are the printed ones, and the cursor stays in vie
         INFO("at " << at.x() << ", " << at.y() << " in " << view->width() << " by " << view->height());
         CHECK(QRectF(0, 0, view->width(), view->height()).contains(at));
     };
+    ClickLog log(app, view);
     for (const int zoom : {0, 3, 9}) {
         app.window.controller().viewPointer()->changeZoom(0);
         app.window.controller().viewPointer()->changeZoom(zoom);
@@ -362,7 +415,12 @@ TEST_CASE("Pages on the screen are the printed ones, and the cursor stays in vie
             // A click on what is shown finds the same place.
             const Moment here = app.c().editor().doc.cursor;
             const Slot* slot = view->layout().slotAt(1, here);
-            QTest::mouseClick(window, Qt::LeftButton, {}, view->mapToScene(view->toItem({slot->x + 0.5, slot->top + 2})).toPoint());
+            const QPointF at = view->toItem({slot->x + 0.5, slot->top + 2});
+            log.clear();
+            log.add("before");
+            QTest::mouseClick(window, Qt::LeftButton, {}, view->mapToScene(at).toPoint());
+            log.add("after");
+            INFO("zoom " << zoom << ", bar " << bar << ", click at " << at.x() << ", " << at.y() << "\n" << log.text());
             CHECK(app.c().editor().doc.cursor == here);
             CHECK(app.c().editor().doc.staff == 1);
         }
