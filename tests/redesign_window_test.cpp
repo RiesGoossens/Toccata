@@ -747,23 +747,43 @@ TEST_CASE("Windows finds the title bar where it is drawn", "[redesign]")
     REQUIRE(file);
     CHECK(hit(file->mapToScene({10, 10})) == HTCLIENT);
 
-    // The buttons work, and the window comes back as it was.
-    const auto press = [&](WPARAM part) {
-        SendMessageW(handle, WM_NCLBUTTONDOWN, part, 0);
-        SendMessageW(handle, WM_NCLBUTTONUP, part, 0);
-        QTest::qWait(500);
+    // The real mouse from here on. A message sent to the window would pass by the app's own handling.
+    const auto moveTo = [&](QPointF at) {
+        POINT p{LONG(std::lround(at.x() * window->devicePixelRatio())), LONG(std::lround(at.y() * window->devicePixelRatio()))};
+        ClientToScreen(handle, &p);
+        SetCursorPos(p.x, p.y);
+        QTest::qWait(150);
+        return p;
     };
+    const auto button = [](DWORD what) {
+        INPUT input{};
+        input.type = INPUT_MOUSE;
+        input.mi.dwFlags = what;
+        SendInput(1, &input, sizeof input);
+    };
+    const auto press = [&](const char* name) {
+        moveTo(middle(name));
+        button(MOUSEEVENTF_LEFTDOWN);
+        QTest::qWait(100);
+        button(MOUSEEVENTF_LEFTUP);
+        QTest::qWait(600);
+    };
+    // The buttons work, and the window comes back as it was.
+    window->requestActivate();
+    QTest::qWait(300);
     const QRect before = window->geometry();
-    press(HTMAXBUTTON);
+    moveTo(middle("maximize"));
+    CHECK(frame.hovered() == WindowFrame::Maximize);
+    press("maximize");
     CHECK(window->visibility() == QWindow::Maximized);
     CHECK(frame.inset() > 0);
     CHECK(hit(middle("closeWindow")) == HTCLOSE);
     saveScreen(window, "60-maximized.png");
-    press(HTMAXBUTTON);
+    press("maximize");
     CHECK(window->visibility() == QWindow::Windowed);
     CHECK(window->geometry() == before);
     CHECK(frame.inset() == 0);
-    press(HTMINBUTTON);
+    press("minimize");
     CHECK(window->visibility() == QWindow::Minimized);
     window->showNormal();
     QTest::qWait(500);
@@ -771,29 +791,16 @@ TEST_CASE("Windows finds the title bar where it is drawn", "[redesign]")
 
     // A real drag with the mouse.
     window->requestActivate();
-    QTest::qWait(300);
-    const auto mouse = [](DWORD what) {
-        INPUT input{};
-        input.type = INPUT_MOUSE;
-        input.mi.dwFlags = what;
-        SendInput(1, &input, sizeof input);
-        QTest::qWait(100);
-    };
-    POINT grip{LONG(window->width() * 0.7), 16};
-    ClientToScreen(handle, &grip);
-    SetCursorPos(grip.x, grip.y);
-    QTest::qWait(100);
+    QTest::qWait(600); // or it would count as a double click
+    const POINT grip = moveTo({window->width() * 0.7, 16});
     // The system runs its own loop while a window is dragged, so another thread moves the mouse.
     std::thread hand([&] {
         Sleep(300);
         SetCursorPos(grip.x + 30, grip.y + 25);
         Sleep(300);
-        INPUT input{};
-        input.type = INPUT_MOUSE;
-        input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-        SendInput(1, &input, sizeof input);
+        button(MOUSEEVENTF_LEFTUP);
     });
-    mouse(MOUSEEVENTF_LEFTDOWN);
+    button(MOUSEEVENTF_LEFTDOWN);
     QTest::qWait(800);
     hand.join();
     CHECK(window->position() == before.topLeft() + QPoint(30, 25));
