@@ -15,6 +15,8 @@ unsaved work the next time you start it.
 2. Download **Toccata-…-Windows** (with the version number) at the bottom of the page and unzip it.
 3. Run `Toccata.exe`. Windows may warn that the publisher is unknown, because the app is not signed.
 
+What changed in each version is in the [list of changes](CHANGELOG.md).
+
 ## First melody
 
 1. `N` for a new score, then `Ctrl+Enter` to take violin and viola

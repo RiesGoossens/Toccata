@@ -45,6 +45,9 @@ jobs:
         run: |
           if (-not (Test-Path dist/Toccata/LICENSE.txt)) { throw "The licence is missing from the download." }
           if ((Get-Content CMakeLists.txt -Raw) -notmatch 'project\(Toccata VERSION ([0-9.]+)') { throw "No version found." }
+          if (-not (Select-String -Path dist/Toccata/CHANGELOG.md -Pattern "^## $([regex]::Escape($Matches[1]))(:|$)" -Quiet)) {
+            throw "CHANGELOG.md has no entry for $($Matches[1])."
+          }
           "number=$($Matches[1])" >> $env:GITHUB_OUTPUT
       # Start the app the way a user would: from another folder, without the build tools on the path.
       - name: Start the packaged app

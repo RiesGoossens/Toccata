@@ -1,0 +1,60 @@
+# What's new in Toccata
+
+The newest version is at the top. The keys are the standard ones; the bar at the bottom of the window shows yours.
+
+## 0.4.1
+
+**New**
+- The start screen shows the version you are using.
+- Toccata is now free software under the GNU GPL 3.0. The licence and this list are in the download.
+
+**Changed**
+- The Windows download has the version in its name, such as `Toccata-0.4.1-Windows`.
+
+## 0.4.0: Real scores
+
+**New**
+- Add an instrument with `Ctrl+I` and remove it with `Ctrl+Shift+I`. New: clarinet, alto and tenor saxophone, horn, trumpet, trombone and tuba.
+- Up to four voices on a staff, each in its own colour: `Alt+1` – `Alt+4`.
+- Triplets with `Ctrl+3`.
+- Slurs: `S` while writing, or `;` `L` on a selection.
+- Dynamics, crescendo and diminuendo, articulations and rehearsal marks: `;`, then the key shown at the bottom. You hear dynamics and articulations when you play. A fermata is only shown.
+- Lyrics for many notes at once: `Ctrl+L`, then for example `Glo-ri-a`. One verse for now.
+- Chord symbols: `Ctrl+Shift+K`, then for example `Am D7 | G`.
+- Tempo changes at the start of any bar: `Shift+M`, then for example `Allegro 120`.
+- Clarinet, horn and other transposing instruments show the notes the player reads. `Ctrl+Shift+C` shows concert pitch.
+- Notes that an instrument can't play are coloured. **Next note out of range** in `Ctrl+K` finds them.
+- Transpose to a key: `T`, then for example `D`.
+- `G` also goes to an instrument or a rehearsal mark.
+
+**Changed**
+- Scores saved in this version don't open in older versions. Older scores still open here.
+
+## 0.3.0: Keyboard complete
+
+**New**
+- Find any command by name with `Ctrl+K`.
+- Change every key with `Ctrl+,`, or start from keys that resemble MuseScore's or Sibelius's. You can take your keys to another computer.
+- All keys on one page with `F1`, also as a PDF to print.
+- A Keypad on the screen with `F2`.
+- Zoom, a larger interface and high contrast.
+- Screen readers are told the note you are on and the result of each action.
+
+## 0.2.0: Safe to use
+
+**New**
+- Save and open scores. After a crash, Toccata offers your unsaved work the next time you start it.
+- A start screen with recent files, and a page to set up a new score.
+- Strings, flute, oboe, bassoon, piano and voices.
+- Key signatures with `Shift+K` and time signatures with `Shift+T`.
+- Select, copy, cut and paste. Insert bars with `Ctrl+B` and remove them with `Ctrl+Delete`.
+- Ties, double dots, double sharps and double flats.
+- Do the last action again with `.`.
+- The mouse: click a note to select it, drag to select more, and click to write.
+
+## 0.1.0: First melody
+
+**New**
+- Write notes, rests and chords from the keyboard or the number pad.
+- Repeat bars, send them to another instrument and transpose them.
+- Listen with `Space`. Undo and redo everything.
