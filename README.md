@@ -7,7 +7,7 @@ voices on a staff, triplets, slurs, dynamics, ornaments, grace notes, repeats, c
 instrument, transpose and listen, then print the score and its parts or exchange it with other programs. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
-![A song for soprano, clarinet and piano with lyrics, chord symbols and two voices in the right hand](docs/screenshot.png)
+![Two open scores in tabs, and a page with a pickup bar, repeats, endings, grace notes and ornaments](docs/screenshot.png)
 
 ## Try it on Windows
 

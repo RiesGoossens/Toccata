@@ -302,7 +302,9 @@ TEST_CASE("Many tabs, and where each score was", "[tabs]")
 TEST_CASE("Repeats, clefs and grace notes in the window", "[tabs]")
 {
     QTemporaryDir folder;
-    App app(folder);
+    AppOptions options;
+    options.ownTitleBar = true;
+    App app(folder, false, options);
     QQuickWindow* window = app.window.window();
     app.keys.press(Qt::Key_T, Qt::ControlModifier);
     app.answer("Etude");
@@ -319,7 +321,11 @@ TEST_CASE("Repeats, clefs and grace notes in the window", "[tabs]")
     app.keys.type("l;wl;nw/1");
     app.keys.type(";g");
     app.answer("F#");
-    app.keys.type("w/2/s ;p l;o w/bll/t w/u/fw/c w/o");
+    app.keys.type("w/2/s ;p l;o wj/bw/ak /u/fw/c w/o");
+    newScore(app, "Duet");
+    app.keys.press(Qt::Key_Tab, Qt::ControlModifier);
+    app.keys.type("g");
+    app.answer("1");
     QTest::qWait(100);
     save(window, "50-notation.png");
     CHECK(problemsIn(app.c().editor().score()) == "");

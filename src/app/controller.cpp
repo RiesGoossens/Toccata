@@ -705,7 +705,7 @@ void Controller::refreshStart()
     m_recovered = m_documents.recovered();
     m_startItems.clear();
     if (m_recovered.size() > 1)
-        m_startItems.append(item("recoverAll", tr("Recover all %1 scores").arg(m_recovered.size()), tr("Each opens in its own tab"), QStringLiteral("R")));
+        m_startItems.append(item("recoverAll", m_recovered.size() == 2 ? tr("Recover both scores") : tr("Recover all %1 scores").arg(m_recovered.size()), tr("Each opens in its own tab"), QStringLiteral("R")));
     for (const Documents::Recovered& copy : m_recovered) {
         const QString when = QLocale().toString(copy.when, QLocale::ShortFormat);
         m_startItems.append(item("recovered", tr("Recover %1").arg(copy.title),

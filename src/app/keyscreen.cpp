@@ -192,7 +192,7 @@ void KeyScreen::capture(const QKeyEvent& event)
         cancelCapture();
         return;
     }
-    if (event.key() == Qt::Key_Tab) {
+    if (name == "Tab") {
         m_more = m_canSave && takesSequences(allActions()[size_t(m_action)].mode);
         Q_EMIT captureChanged();
         return;
