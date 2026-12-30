@@ -698,7 +698,8 @@ TEST_CASE("The menu bar is in the title bar", "[redesign]")
     QTest::qWait(80);
 
     QTest::mouseClick(window, Qt::LeftButton, {}, middle(QStringLiteral("closeWindow")).toPoint());
-    CHECK_FALSE(app.c().choice().isEmpty()); // asks to save
+    // Asks to save; on Windows only after the system has passed the press on.
+    CHECK(QTest::qWaitFor([&] { return !app.c().choice().isEmpty(); }, 2000));
     app.keys.press(Qt::Key_Escape);
 }
 
