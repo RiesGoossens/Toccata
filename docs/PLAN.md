@@ -5,12 +5,38 @@
 | 1 | First melody: write, repeat, send, transpose, play | Done |
 | 2 | Safe to use: saving, recovery, instruments, signatures, mouse | Done |
 | 3 | Keyboard complete: palette, changeable keys, Keypad, cheat sheet, accessibility | Done (f26ca22) |
-| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 |
+| 4 | **Real scores:** adding and removing instruments, voices, triplets, slurs, dynamics, articulations, lyrics, chord symbols, tempo changes, transposing instruments, concert pitch, range warnings | Done, version 0.4.0 (fed885c) |
 | 5 | **Exchange and print:** MusicXML, PDF, printing, parts. Completes the core version | |
 | 6 | **Interface redesign** (new, below) | Not started, not a priority |
+| 1.0 | **Installer and releases** (below) | Not started. Suggested after milestone 6; you decide when |
 | 7 | **Later list** (was 6): linked parts, pickup bars, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
+
+# How versions work
+
+1. Each version has its own branch from `main`, such as `version/0.5.0`. A milestone raises the middle number, fixes raise the last one.
+2. Every push there is built and tested on Linux and Windows, and gives a zip to try.
+3. A finished version gets one pull request, with what is new, test results and screenshots. It always has:
+   - **A list of changes** in [`CHANGELOG.md`](../CHANGELOG.md), written for people who use the app. The build fails if the version has no entry.
+   - **A test scenario** as a checklist: which keys to press and what should happen. I go through it in the real app first. It ends with a short check that older things still work, and with what only you can judge.
+4. You try it, tick the steps that work and write remarks in a comment. Fixes go to the same branch.
+5. You merge, so `main` always holds the newest version you approved.
+6. GitHub then tests `main` once more and gives it a tag, such as `v0.5.0`. This makes no GitHub release before 1.0.
+
+# Version 1.0: installer and releases
+
+I suggest this after milestone 6, because the app's icon comes from the redesign.
+
+- **`Toccata-1.0.0-Setup.exe`**, made with Inno Setup: free, and already on GitHub's Windows machines. It packs the same folder as the zip.
+- Installs for the current user, so no administrator password is needed. Start menu entry, optional desktop icon, uninstaller.
+- Double-clicking a `.toccata` file opens it. The app already accepts a file when it starts.
+- A newer version installs over the old one. Updating and uninstalling leave scores, settings and recovery copies alone.
+- **Releases:** a version tag builds everything and prepares a draft release with the installer, the zip and release notes. You press Publish.
+- **What's new on GitHub:** each release shows that version's part of `CHANGELOG.md`.
+- **What's new in the app:** shown once, the first time you open the app after an update, with every version since the one you had. Not after a first install. It closes with `Esc`, a screen reader reads it, and `Ctrl+K` opens it again.
+- **Check in the build:** install silently, start the app, install over it, uninstall, and confirm that settings are still there.
+- **Windows warning:** an unsigned installer shows "unknown publisher". SignPath offers free signing to open-source projects that qualify, so look into that first. Paid certificates are the alternative.
 
 # Milestone 6: interface redesign
 

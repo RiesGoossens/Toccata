@@ -9,7 +9,6 @@ int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Toccata"));
-    app.setApplicationVersion(QStringLiteral(TOCCATA_VERSION));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     toccata::AppOptions options;

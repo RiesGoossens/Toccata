@@ -8,6 +8,7 @@ namespace toccata {
 
 Window::Window(AppOptions options) : m_controller(std::move(options))
 {
+    QCoreApplication::setApplicationVersion(QStringLiteral(TOCCATA_VERSION));
     loadMusicFont();
     qmlRegisterType<ScoreView>("Toccata", 1, 0, "ScoreView");
     qmlRegisterUncreatableType<Controller>("Toccata", 1, 0, "Controller", QStringLiteral("Provided by the app"));

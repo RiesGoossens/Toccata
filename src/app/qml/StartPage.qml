@@ -58,6 +58,13 @@ Rectangle {
             font.pixelSize: Theme.px(34)
             font.bold: true
         }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Version %1. Free software under the GNU GPL 3.0, without warranty.").arg(Qt.application.version)
+            color: Theme.quiet
+            wrapMode: Text.WordWrap
+            font.pixelSize: Theme.px(13)
+        }
         ListView {
             id: list
             Layout.fillWidth: true
