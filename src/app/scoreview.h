@@ -59,6 +59,8 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
     void hoverMoveEvent(QHoverEvent* event) override;
     void hoverLeaveEvent(QHoverEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
@@ -85,6 +87,10 @@ private:
     // Where a click would write a note.
     Moment writePlace(const Layout::Hit& hit) const;
     void placeCursor(QPointF position, bool extend);
+    // Shows the score as it will be if the marking is let go of here.
+    void dragMark(QPointF position);
+    void endDrag();
+    void paintMark(QPainter& painter, int page) const;
 
     Controller* m_controller = nullptr;
     PrintScreen::Book m_book{};
@@ -107,6 +113,14 @@ private:
     std::optional<QPointF> m_pointer; // while the mouse is in use over the score
     QPointF m_pressed;
     bool m_dragging = false;
+    // A marking that is held with the mouse. Where it can go is measured on the pages as they were.
+    struct Held {
+        PlacedMark mark;
+        PrintScreen::Book book;
+        Layout::Landing landing;
+        MarkRef shown;
+    };
+    std::optional<Held> m_held;
     int m_wheel = 0;
     QColor m_desk = Qt::lightGray;
     QColor m_edge = Qt::gray;

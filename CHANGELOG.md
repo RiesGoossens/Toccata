@@ -2,6 +2,20 @@
 
 The newest version is at the top. The keys are the standard ones; the toolbars and `F1` show yours.
 
+## 1.1.0: Looks like sheet music, and markings that snap
+
+**New**
+- **The fonts of MuseScore's standard style**: Leland for the music and Edwin for all text in the score. Every score, print and part uses them, also the ones you already have.
+- **Markings snap into place.** Dynamics, crescendos, chord symbols, lyrics, tempos and rehearsal marks have one standard height each, the same in the whole score. Where notes are in the way, all markings of that kind on that line move out together.
+- **Drag a marking.** To the side it jumps from note to note, and playback follows. Up and down it goes in steps of half a space, and near its standard height it snaps back. `Esc` while you drag leaves it where it was. Articulations and ornaments stay near their note, but you can move them too.
+- **With the keys:** `M` chooses a marking near you, and `M` again the next one. Then the arrows move it, `Delete` removes it and `Esc` lets go.
+- `;` `B` **puts a marking back** at its standard height, or everything you selected.
+
+**Changed**
+- Text has other widths now, so lines can break at other bars than before.
+- Scores you save with 1.1.0 do not open in older versions of Toccata. Older scores open as always.
+- MusicXML files do not keep how far you moved a marking up or down. Its note is kept.
+
 ## 1.0.0: The first release
 
 **New**

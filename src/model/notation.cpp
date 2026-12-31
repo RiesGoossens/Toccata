@@ -131,7 +131,10 @@ LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, co
     out.score = mapNotes(score, {staff, notes.front(), advance(score, notes.back(), {1, 192}), 0, voice},
                          [&](Event& event, int, Moment m) {
                              if (next < notes.size() && m == notes[next]) {
-                                 event.lyric = next < syllables.size() ? syllables[next] : "";
+                                 const std::string syllable = next < syllables.size() ? syllables[next] : "";
+                                 if (event.lyric != syllable)
+                                     event.lyricLift = 0;
+                                 event.lyric = syllable;
                                  ++next;
                              }
                          });
@@ -316,7 +319,7 @@ Score withHairpin(const Score& score, int staff, Moment start, Moment end, Mark:
 {
     const Mark mark{kind, start.offset, "", distance(score, start, end)};
     return mapMarks(score, staff, start.bar, [&](std::vector<Mark>& marks) {
-        const bool there = std::ranges::find(marks, mark) != marks.end();
+        const bool there = std::ranges::any_of(marks, [&](const Mark& m) { return m.kind == kind && m.at == mark.at && m.length == mark.length; });
         removeMarks(marks, start.offset, [](const Mark& m) { return m.isHairpin(); });
         if (!there)
             marks.push_back(mark);

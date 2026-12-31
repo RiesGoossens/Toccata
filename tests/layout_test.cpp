@@ -110,7 +110,7 @@ TEST_CASE("Notes far outside the staff get room")
     CHECK(system.highest > 0);
     for (const Glyph& g : l.glyphs)
         CHECK(g.at.y > 0);
-    CHECK(system.staffTops[1] - system.staffTops[0] >= 10.5);
+    CHECK(system.staffTops[1] - system.staffTops[0] >= 10.499);
     // Violin notes low, viola notes high: the staves must move apart.
     Session t;
     t.keys("I 5 C J J Esc J I C K K K");

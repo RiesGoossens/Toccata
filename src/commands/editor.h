@@ -1,4 +1,5 @@
 #pragma once
+#include "model/marks.h"
 #include "model/score.h"
 
 #include <map>
@@ -85,6 +86,8 @@ struct Document {
     // A slur that is being written: it starts at the next note, or did at this one.
     bool slurNext = false;
     std::optional<Moment> slurFrom;
+    // The marking that is chosen, which arrows and Delete then act on.
+    std::optional<MarkRef> mark;
 };
 
 // The open score plus the state of the user's session. Only commands change it.

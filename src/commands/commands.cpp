@@ -2,6 +2,7 @@
 
 #include "model/edit.h"
 #include "model/instruments.h"
+#include "model/marks.h"
 #include "model/notation.h"
 #include "model/repeats.h"
 
@@ -137,6 +138,7 @@ int referencePosition(const Editor& e)
 
 void moveCursor(Editor& e, Moment to)
 {
+    e.doc.mark.reset();
     e.doc.cursor = to;
     e.doc.lastEntered.reset();
     e.doc.selection.reset();
@@ -831,6 +833,7 @@ Result enterEditMode(Editor& e, const Args&)
         moveCursor(e, at.bar > last ? Moment{last, 0} : at);
         leaveWriteMode(e);
     } else {
+        e.doc.mark.reset();
         e.doc.selection.reset();
         e.anchor.reset();
     }
@@ -961,6 +964,8 @@ Result markArticulation(Editor& e, const Args& args)
             event.articulations &= ~unsigned(found->second);
         else
             event.articulations |= found->second;
+        if (all)
+            event.setLift(found->second, 0);
     });
     return {true, (all ? "Removed the " : "Added ") + found->first + "."};
 }
@@ -978,6 +983,8 @@ Result markOrnament(Editor& e, const Args& args)
     bool all = true;
     mapNotes(e.score(), range, [&](Event& event, int, Moment) { all = all && (event.articulations & ornament); });
     e.doc.score = mapNotes(e.score(), range, [&](Event& event, int, Moment) {
+        if (all || !(event.articulations & ornament)) // a new one starts at its standard height
+            std::erase_if(event.lifts, [](const auto& lift) { return lift.first & ornaments; });
         event.articulations = (event.articulations & ~ornaments) | (all ? 0u : unsigned(ornament));
     });
     return {true, (all ? "Removed the " : "Added ") + std::string(all ? "" : ornament == InvertedTurn ? "an " : "a ") + name + "."};
@@ -1272,6 +1279,7 @@ Result clearMarks(Editor& e, const Args&)
     const Range range = markedRange(e);
     Score out = mapNotes(e.score(), range, [](Event& event, int, Moment) {
         event.articulations = 0;
+        event.lifts.clear();
         event.slurStart = false;
         event.slurEnd = false;
     });
@@ -1344,6 +1352,7 @@ Result setTempo(Editor& e, const Args& args)
             return Result::fail("Type a tempo, such as 120 or Allegro 120.");
         info.tempo = 0;
         info.tempoText.clear();
+        info.tempoLift = 0;
         return {true, "Removed the tempo of " + e.score().barName(bar) + "."};
     }
     info.tempo = number ? *number : e.score().tempoAt(bar);
@@ -1356,7 +1365,160 @@ Result toggleRehearsalMark(Editor& e, const Args&)
     const int bar = markedRange(e).start.bar;
     bool& mark = e.doc.score.barInfo[bar].rehearsal;
     mark = !mark;
+    e.doc.score.barInfo[bar].rehearsalLift = 0;
     return {true, mark ? "Rehearsal mark " + e.score().rehearsalMark(bar) + "." : "Removed the rehearsal mark."};
+}
+
+constexpr std::pair<MarkRef::Kind, const char*> markKinds[] = {
+    {MarkRef::Dynamic, "dynamic"}, {MarkRef::Hairpin, "hairpin"}, {MarkRef::Chord, "chord"}, {MarkRef::Lyric, "lyric"},
+    {MarkRef::Sign, "sign"}, {MarkRef::Tempo, "tempo"}, {MarkRef::Rehearsal, "rehearsal"}};
+
+// A moment as `bar` and `offset`, or with another name in front of those.
+std::optional<Moment> momentArg(const Args& args, const std::string& bar, const std::string& offset)
+{
+    const std::string text = args.text(offset);
+    const size_t slash = text.find('/');
+    const auto number = args.number(bar);
+    if (!number || slash == std::string::npos)
+        return std::nullopt;
+    const auto num = Args{{"n", text.substr(0, slash)}}.number("n");
+    const auto den = Args{{"n", text.substr(slash + 1)}}.number("n");
+    if (!num || !den || *num < 0 || *den < 1)
+        return std::nullopt;
+    return Moment{*number, {*num, *den}};
+}
+
+std::optional<MarkRef> markArg(const Editor& e, const Args& args)
+{
+    const std::string kind = args.text("kind");
+    const auto known = std::ranges::find_if(markKinds, [&](const auto& k) { return k.second == kind; });
+    const auto at = momentArg(args, "bar", "offset");
+    if (known == std::end(markKinds) || !at)
+        return std::nullopt;
+    const MarkRef mark{known->first, args.number("staff").value_or(0), args.number("voice").value_or(0), *at, unsigned(args.number("sign").value_or(0))};
+    return markExists(e.score(), mark) ? std::optional(mark) : std::nullopt;
+}
+
+const char* const noSuchMark = "That marking is not in the score.";
+
+std::string noMark(const Editor& e)
+{
+    return e.doc.mark ? "" : "Choose a marking first.";
+}
+
+// Chooses a marking, and goes to where it belongs.
+void chooseMark(Editor& e, const MarkRef& mark)
+{
+    if (!mark.forEverybody())
+        e.doc.staff = mark.staff;
+    if (mark.kind == MarkRef::Lyric || mark.kind == MarkRef::Sign)
+        e.doc.voice = mark.voice;
+    Moment at = mark.at;
+    eventAt(e.score(), e.doc.staff, e.doc.voice, at, &at.offset);
+    moveCursor(e, at);
+    e.doc.mark = mark;
+}
+
+Result selectMark(Editor& e, const Args& args)
+{
+    const auto mark = markArg(e, args);
+    if (!mark)
+        return Result::fail(noSuchMark);
+    chooseMark(e, *mark);
+    return {true, describeMark(e.score(), *mark) + ". Arrows move it, Delete removes it, Esc lets go of it."};
+}
+
+// From the chosen marking to the one after or before it on this staff, or else to the first one from the cursor on.
+Result nextMark(Editor& e, const Args& args)
+{
+    const bool forward = args.number("by").value_or(1) > 0;
+    std::vector<MarkRef> all = marksIn(e.score(), {e.doc.staff, {0, 0}, {e.score().barCount(), 0}});
+    if (!forward)
+        std::ranges::reverse(all);
+    const Moment here = e.currentMoment();
+    auto found = all.end();
+    if (e.doc.mark) {
+        found = std::ranges::find(all, *e.doc.mark);
+        found += found == all.end() ? 0 : 1;
+    } else {
+        // What stands between this note and the next one belongs here too.
+        found = std::ranges::find_if(all, [&](const MarkRef& m) { return forward ? m.at >= here : m.at <= here; });
+    }
+    if (found == all.end())
+        return Result::fail(all.empty() ? "There are no markings on this staff." : forward ? "There are no more markings on this staff." : "There are no markings before this one.");
+    const MarkRef mark = *found;
+    return selectMark(e, markArgs(mark));
+}
+
+// Up and down in small steps.
+Result nudgeMark(Editor& e, const Args& args)
+{
+    const int now = liftOf(e.score(), *e.doc.mark);
+    const int lift = std::clamp(now + args.number("by").value_or(1), -mostLift, mostLift);
+    if (lift == now)
+        return Result::fail("That is as far as it can go.");
+    e.doc.score = withLift(e.score(), *e.doc.mark, lift);
+    return {true, describeMark(e.score(), *e.doc.mark) + ", " + describeLift(lift) + "."};
+}
+
+// To the next note or the one before.
+Result shiftMark(Editor& e, const Args& args)
+{
+    const bool forward = args.number("by").value_or(1) > 0;
+    MarkRef mark = *e.doc.mark;
+    const auto to = nextPlace(e.score(), mark, e.doc.voice, forward);
+    if (!to)
+        return Result::fail(std::string("It cannot go further ") + (forward ? "forward." : "back."));
+    e.doc.score = withMarkMoved(e.score(), mark, *to);
+    mark.at = *to;
+    chooseMark(e, mark);
+    return {true, describeMark(e.score(), mark) + " in " + e.score().barName(to->bar) + "."};
+}
+
+Result removeMark(Editor& e, const Args&)
+{
+    const MarkRef mark = *e.doc.mark;
+    if (mark.kind == MarkRef::Tempo && mark.at.bar == 0)
+        return Result::fail("The first bar always has a tempo.");
+    const std::string name = describeMark(e.score(), mark);
+    e.doc.score = withoutMark(e.score(), mark);
+    e.doc.mark.reset();
+    return {true, "Removed: " + name + "."};
+}
+
+// To a note and a height, as with the mouse.
+Result placeMark(Editor& e, const Args& args)
+{
+    auto mark = markArg(e, args);
+    const auto to = momentArg(args, "toBar", "toOffset");
+    if (!mark)
+        return Result::fail(noSuchMark);
+    if (!to || !canMoveMark(e.score(), *mark, *to))
+        return Result::fail("It cannot go there.");
+    e.doc.score = withMarkMoved(e.score(), *mark, *to);
+    mark->at = *to;
+    const int lift = std::clamp(args.number("lift").value_or(0), -mostLift, mostLift);
+    e.doc.score = withLift(e.score(), *mark, lift);
+    chooseMark(e, *mark);
+    return {true, describeMark(e.score(), *mark) + ", " + describeLift(lift) + "."};
+}
+
+// The chosen marking, or all those in the selection or on the current note.
+Result resetMarks(Editor& e, const Args&)
+{
+    const std::vector<MarkRef> marks = e.doc.mark ? std::vector{*e.doc.mark} : marksIn(e.score(), markedRange(e));
+    Score out = e.score();
+    int moved = 0;
+    for (const MarkRef& mark : marks) {
+        if (liftOf(out, mark) == 0)
+            continue;
+        out = withLift(out, mark, 0);
+        ++moved;
+    }
+    if (moved == 0)
+        return Result::fail(marks.empty() ? "There are no markings here." : "Everything here is at its standard height already.");
+    e.doc.score = std::move(out);
+    return {true, moved == 1 ? "The marking is back at its standard height." : std::to_string(moved) + " markings are back at their standard height."};
 }
 
 // After staves came or went, the cursor goes to one that exists.
@@ -1683,6 +1845,13 @@ CommandRegistry::CommandRegistry()
         {"mark.slur", "Slur", K::Edit, markSlur, false, P::None, "", noNoteInRange},
         {"mark.dynamic", "Dynamic", K::Edit, markDynamic, false, P::None, "", noPlace},
         {"mark.hairpin", "Crescendo or diminuendo", K::Edit, markHairpin, false, P::None, "", noPlace},
+        {"mark.next", "Choose a marking", K::Navigate, nextMark, false, P::None, "", noPlace},
+        {"mark.select", "Choose the marking at a place", K::Navigate, selectMark},
+        {"mark.place", "Move a marking to a place", K::Edit, placeMark},
+        {"mark.nudge", "Move the marking up or down", K::Edit, nudgeMark, false, P::None, "", noMark},
+        {"mark.shift", "Move the marking to another note", K::Edit, shiftMark, false, P::None, "", noMark},
+        {"mark.remove", "Remove the marking", K::Edit, removeMark, false, P::None, "", noMark},
+        {"mark.reset", "Put markings back", K::Edit, resetMarks, false, P::None, "", noPlace},
         {"mark.clear", "Remove markings", K::Edit, clearMarks, false, P::None, "", noPlace},
         {"lyrics.set", "Lyrics", K::Edit, setLyrics, false, P::Lyrics, "text", noNoteInRange},
         {"chords.set", "Chord symbols", K::Edit, setChords, false, P::Chords, "text", noPlace},
@@ -1762,8 +1931,29 @@ void settle(Editor& e)
 }
 }
 
+const Command* CommandRegistry::forMark(const Editor& editor, std::string_view id, Args& args) const
+{
+    if (!editor.doc.mark || args.has("target"))
+        return nullptr;
+    if (id == "note.move") {
+        const int steps = args.number("steps").value_or(args.number("semitones").value_or(0));
+        // With the keys for an octave it goes two spaces.
+        args = {{"by", std::to_string(std::abs(steps) >= 7 ? (steps > 0 ? 4 : -4) : steps)}};
+        return find("mark.nudge");
+    }
+    if (id == "cursor.note" && !args.has("extend"))
+        return find("mark.shift");
+    if (id == "music.delete" && args.has("else")) {
+        args = {};
+        return find("mark.remove");
+    }
+    return nullptr;
+}
+
 Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args& args) const
 {
+    if (Args changed = args; const Command* other = forMark(editor, id, changed))
+        return execute(editor, other->id, changed);
     const Command* command = find(id);
     if (!command)
         return Result::fail("Unknown command: " + std::string(id));
@@ -1771,8 +1961,19 @@ Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args&
         if (std::string reason = command->unavailable(editor); !reason.empty())
             return Result::fail(std::move(reason));
     }
-    if (command->kind != CommandKind::Edit)
-        return command->run(editor, args);
+    // Anything else lets go of the marking. The view and playback leave it alone.
+    const auto letGo = [&] {
+        static constexpr std::string_view about[] = {"mark.next", "mark.select", "mark.place", "mark.nudge", "mark.shift", "mark.reset"};
+        if (command->kind != CommandKind::App && std::ranges::find(about, id) == std::end(about))
+            editor.doc.mark.reset();
+        else if (editor.doc.mark && !markExists(editor.score(), *editor.doc.mark))
+            editor.doc.mark.reset();
+    };
+    if (command->kind != CommandKind::Edit) {
+        const Result result = command->run(editor, args);
+        letGo();
+        return result;
+    }
 
     Document before = editor.doc;
     std::optional<RepeatableEdit> edit;
@@ -1784,8 +1985,9 @@ Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args&
         return result;
     }
     editor.pushUndo(std::move(before));
-    if (edit)
+    if (edit && id != "mark.place") // that is about one marking only
         editor.lastEdit = std::move(edit);
+    letGo();
     settle(editor);
     // The selection is finished, but stays for the next command.
     if (editor.anchor)
@@ -1806,6 +2008,16 @@ Result CommandRegistry::repeatLast(Editor& editor) const
     const Result result = execute(editor, last.command, args);
     editor.lastEdit = last;
     return result;
+}
+
+Args markArgs(const MarkRef& mark)
+{
+    return {{"kind", std::ranges::find(markKinds, mark.kind, [](const auto& k) { return k.first; })->second},
+            {"staff", std::to_string(mark.staff)},
+            {"voice", std::to_string(mark.voice)},
+            {"bar", std::to_string(mark.at.bar)},
+            {"offset", std::to_string(mark.at.offset.num()) + "/" + std::to_string(mark.at.offset.den())},
+            {"sign", std::to_string(mark.sign)}};
 }
 
 std::vector<int> sendTargets(const Editor& editor, const std::string& filter)

@@ -80,6 +80,8 @@ std::string Editor::describePosition() const
     std::string out = score().staffName(doc.staff);
     if (at.bar >= score().barCount())
         return out + ", end of score";
+    if (doc.mark)
+        return describeMark(score(), *doc.mark) + ", " + describeLift(liftOf(score(), *doc.mark)) + ", " + out + ", " + score().barName(doc.mark->at.bar);
     out += ", " + score().barName(at.bar);
     if (const std::string mark = score().rehearsalMark(at.bar); !mark.empty())
         out += " at mark " + mark;

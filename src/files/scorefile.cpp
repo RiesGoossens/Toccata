@@ -1,6 +1,7 @@
 #include "files/scorefile.h"
 
 #include "model/edit.h"
+#include "model/marks.h"
 #include "model/repeats.h"
 
 #include <algorithm>
@@ -15,7 +16,7 @@ namespace {
 using Json = nlohmann::ordered_json;
 
 // Raise this when an older Toccata could misread the file.
-constexpr int currentVersion = 3;
+constexpr int currentVersion = 4;
 
 const char* const valueNames[] = {"1", "2", "4", "8", "16", "32", "64"};
 const std::pair<Clef, const char*> clefNames[] = {
@@ -83,6 +84,12 @@ Json toJson(const Voice& voice)
             e["slurEnd"] = true;
         if (!event.lyric.empty())
             e["lyric"] = event.lyric;
+        if (event.lyricLift && !event.lyric.empty())
+            e["lyricLift"] = event.lyricLift;
+        for (const auto& [articulation, name] : articulationNames) {
+            if (event.articulations & articulation && event.liftOf(articulation))
+                e["lifts"][name] = event.liftOf(articulation);
+        }
         events.push_back(std::move(e));
     }
     return events;
@@ -108,6 +115,8 @@ Json toJson(const Bar& bar)
             m["length"] = toText(mark.length);
         else
             m["text"] = mark.text;
+        if (mark.lift)
+            m["lift"] = mark.lift;
         marks.push_back(std::move(m));
     }
     Json out{{"voices", std::move(voices)}, {"marks", std::move(marks)}};
@@ -125,6 +134,10 @@ Json toJson(const BarInfo& info)
         out["tempoText"] = info.tempoText;
     if (info.rehearsal)
         out["rehearsalMark"] = true;
+    if (info.tempoLift)
+        out["tempoLift"] = info.tempoLift;
+    if (info.rehearsalLift)
+        out["rehearsalLift"] = info.rehearsalLift;
     if (info.shorter > Fraction(0))
         out["length"] = toText(info.shorter);
     if (info.pickup)
@@ -212,6 +225,8 @@ public:
                 info.tempo = isFirst ? bar.at("tempo").get<double>() : bar.value("tempo", 0.0);
                 info.tempoText = bar.value("tempoText", "");
                 info.rehearsal = bar.value("rehearsalMark", false);
+                info.tempoLift = readLift(bar, "tempoLift");
+                info.rehearsalLift = readLift(bar, "rehearsalLift");
             } else if (isFirst) {
                 info.tempo = file.at("tempo").get<double>();
             }
@@ -241,6 +256,11 @@ private:
     {
         check(id != 0 && id < m_nextId && m_ids.insert(id).second, "an ID is used twice or not valid");
         return id;
+    }
+
+    static int readLift(const Json& json, const char* name)
+    {
+        return json.contains(name) ? integer(json, name, -mostLift, mostLift) : 0;
     }
 
     static void readSigns(const Json& json, BarInfo& info)
@@ -364,6 +384,7 @@ private:
                 mark.length = time(m, "length");
             else
                 mark.text = m.at("text").get<std::string>();
+            mark.lift = readLift(m, "lift");
             check(mark.isHairpin() ? mark.length > Fraction(0) : !mark.text.empty(), "a marking is empty");
             out.push_back(std::move(mark));
         }
@@ -427,6 +448,13 @@ private:
                 event.slurStart = e.value("slurStart", false);
                 event.slurEnd = e.value("slurEnd", false);
                 event.lyric = e.value("lyric", "");
+                event.lyricLift = readLift(e, "lyricLift");
+                if (e.contains("lifts")) {
+                    for (const auto& [articulation, name] : articulationNames) {
+                        if (event.articulations & articulation)
+                            event.setLift(articulation, readLift(e.at("lifts"), name));
+                    }
+                }
             }
             total += event.length();
             check(total <= barLength, where + " is too long");

@@ -57,8 +57,10 @@ Event continuation(Event event)
     for (Note& note : event.notes)
         note.id = 0;
     event.articulations = 0;
+    event.lifts.clear();
     event.slurStart = false;
     event.lyric.clear();
+    event.lyricLift = 0;
     event.graces.clear();
     return event;
 }
@@ -898,6 +900,7 @@ Score insertBars(const Score& score, int bar, int count)
     if (bar == 0) {
         std::swap(out.barInfo[0].tempo, out.barInfo[size_t(count)].tempo);
         std::swap(out.barInfo[0].tempoText, out.barInfo[size_t(count)].tempoText);
+        std::swap(out.barInfo[0].tempoLift, out.barInfo[size_t(count)].tempoLift);
     }
     const auto emptyBar = std::make_shared<const Bar>();
     for (int staff = 0; staff < out.staffCount(); ++staff) {
@@ -924,7 +927,9 @@ Score removeBars(const Score& score, int first, int end)
         const BarInfo old = std::exchange(info, info.plain());
         info.tempo = old.tempo;
         info.tempoText = old.tempoText;
+        info.tempoLift = old.tempoLift;
         info.rehearsal = old.rehearsal;
+        info.rehearsalLift = old.rehearsalLift;
         return one;
     }
     if (first >= end)
@@ -937,6 +942,7 @@ Score removeBars(const Score& score, int first, int end)
             --from;
         out.barInfo[end].tempo = score.barInfo[from].tempo;
         out.barInfo[end].tempoText = score.barInfo[from].tempoText;
+        out.barInfo[end].tempoLift = score.barInfo[from].tempoLift;
     }
     out.barInfo.erase(out.barInfo.begin() + first, out.barInfo.begin() + end);
     for (int staff = 0; staff < out.staffCount(); ++staff) {
@@ -1007,8 +1013,12 @@ Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
         if (old.tempo > 0) {
             info.tempo = old.tempo;
             info.tempoText = old.tempoText;
+            info.tempoLift = old.tempoLift;
         }
-        info.rehearsal = info.rehearsal || old.rehearsal;
+        if (old.rehearsal && !info.rehearsal) {
+            info.rehearsal = true;
+            info.rehearsalLift = old.rehearsalLift;
+        }
         info.repeatStart = info.repeatStart || old.repeatStart;
         info.signs |= old.signs & unsigned(Segno | Coda);
         // What stands at the end of a bar goes to the bar that this moment is in the end of.
@@ -1086,10 +1096,14 @@ std::optional<Score> withPickup(const Score& score, Fraction length)
         if (isEmpty && out.barCount() > 1) {
             const std::string text = info.tempoText;
             const bool rehearsal = info.rehearsal;
+            const int lift = info.rehearsalLift;
             out = removeBars(out, 0, 1);
             if (out.barInfo[0].tempoText.empty())
                 out.barInfo[0].tempoText = text;
-            out.barInfo[0].rehearsal = out.barInfo[0].rehearsal || rehearsal;
+            if (rehearsal && !out.barInfo[0].rehearsal) {
+                out.barInfo[0].rehearsal = true;
+                out.barInfo[0].rehearsalLift = lift;
+            }
             return out;
         }
         length = info.fullLength(); // it becomes a whole bar that starts with rests

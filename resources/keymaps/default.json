@@ -161,6 +161,8 @@
     {"mode": "any", "keys": "; L", "command": "mark.slur"},
     {"mode": "any", "keys": "; R", "command": "rehearsal.toggle"},
     {"mode": "any", "keys": "; X", "command": "mark.clear"},
+    {"mode": "any", "keys": "; B", "command": "mark.reset"},
+    {"mode": "edit", "keys": "M", "command": "mark.next", "args": {"by": 1}},
     {"mode": "any", "keys": "; G", "command": "grace.set"},
     {"mode": "any", "keys": "; H", "command": "grace.slash"},
     {"mode": "any", "keys": "; W", "command": "mark.ornament", "args": {"kind": "trill"}},

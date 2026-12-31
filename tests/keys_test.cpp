@@ -67,8 +67,8 @@ TEST_CASE("Every command can be found, and every action names a real command")
     }
     for (const Command& c : commands.all()) {
         INFO(c.id);
-        // These two need a place, which only the mouse gives; the cursor does the same by keyboard.
-        CHECK((used.contains(c.id) || c.id == "cursor.place" || c.id == "note.place"));
+        // These need a place, which only the mouse gives. There are other commands that do the same by keyboard.
+        CHECK((used.contains(c.id) || c.id == "cursor.place" || c.id == "note.place" || c.id == "mark.select" || c.id == "mark.place"));
     }
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Toccata VERSION 1.0.0 LANGUAGES C CXX)
+project(Toccata VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,7 +35,7 @@ endfunction()
 
 toccata_library(model
     SOURCES src/model/pitch.cpp src/model/score.cpp src/model/instruments.cpp src/model/edit.cpp
-            src/model/notation.cpp src/model/repeats.cpp)
+            src/model/notation.cpp src/model/marks.cpp src/model/repeats.cpp)
 toccata_library(files
     SOURCES src/files/scorefile.cpp src/files/musicxmlwriter.cpp src/files/musicxmlreader.cpp src/files/mxl.cpp
     LINK toccata_model nlohmann_json::nlohmann_json pugixml::pugixml ZLIB::ZLIB)
@@ -82,7 +82,7 @@ qt_add_resources(toccata_app resources
         src/app/qml/ModeSwitch.qml src/app/qml/KeyGuide.qml src/app/qml/ToolRow.qml src/app/qml/WhatsNew.qml
         CHANGELOG.md
         resources/logo/toccata.png
-        resources/fonts/Bravura.otf
+        resources/fonts/Leland.otf resources/fonts/Edwin-Roman.otf resources/fonts/Edwin-Bold.otf
         resources/keymaps/default.json resources/keymaps/musescore.json resources/keymaps/sibelius.json
         ${sounds})
 
@@ -109,7 +109,8 @@ add_executable(toccata_tests
     tests/real_scores_test.cpp
     tests/exchange_test.cpp
     tests/pages_test.cpp
-    tests/notation_test.cpp)
+    tests/notation_test.cpp
+    tests/marks_test.cpp)
 target_link_libraries(toccata_tests PRIVATE toccata_app Catch2::Catch2WithMain)
 target_compile_definitions(toccata_tests PRIVATE TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
 add_test(NAME unit COMMAND toccata_tests)
@@ -119,10 +120,11 @@ set_tests_properties(unit PROPERTIES TIMEOUT 60)
 add_executable(toccata_e2e tests/first_melody_test.cpp tests/safe_to_use_test.cpp
     tests/keyboard_complete_test.cpp tests/real_scores_window_test.cpp
     tests/exchange_window_test.cpp tests/redesign_window_test.cpp
-    tests/tabs_window_test.cpp tests/news_window_test.cpp)
+    tests/tabs_window_test.cpp tests/news_window_test.cpp
+    tests/marks_window_test.cpp)
 target_link_libraries(toccata_e2e PRIVATE toccata_app Catch2::Catch2 Qt6::Test)
 target_compile_definitions(toccata_e2e PRIVATE TOCCATA_VERSION="${PROJECT_VERSION}" TOCCATA_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
-add_test(NAME first_melody COMMAND toccata_e2e "~[safe]~[keys]~[real]~[exchange]~[redesign]~[tabs]~[news]")
+add_test(NAME first_melody COMMAND toccata_e2e "~[safe]~[keys]~[real]~[exchange]~[redesign]~[tabs]~[news]~[marks]")
 add_test(NAME safe_to_use COMMAND toccata_e2e "[safe]")
 add_test(NAME keyboard_complete COMMAND toccata_e2e "[keys]")
 add_test(NAME real_scores COMMAND toccata_e2e "[real]")
@@ -130,7 +132,8 @@ add_test(NAME exchange COMMAND toccata_e2e "[exchange]")
 add_test(NAME redesign COMMAND toccata_e2e "[redesign]")
 add_test(NAME tabs COMMAND toccata_e2e "[tabs]")
 add_test(NAME news COMMAND toccata_e2e "[news]")
-set_tests_properties(first_melody safe_to_use keyboard_complete real_scores exchange redesign tabs news PROPERTIES
+add_test(NAME marks COMMAND toccata_e2e "[marks]")
+set_tests_properties(first_melody safe_to_use keyboard_complete real_scores exchange redesign tabs news marks PROPERTIES
     TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;TOCCATA_AUDIO=null")
 

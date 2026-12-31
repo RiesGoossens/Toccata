@@ -135,7 +135,7 @@ TEST_CASE("Two voices are drawn with stems apart")
     int up = 0;
     int down = 0;
     for (const Line& line : l.lines) {
-        if (line.from.x == line.to.x && std::abs(line.width - 0.12) < 0.001 && std::abs(line.from.y - line.to.y) < 4.5)
+        if (line.from.x == line.to.x && std::abs(line.width - 0.1) < 0.001 && std::abs(line.from.y - line.to.y) < 4.5)
             (line.to.y < line.from.y ? up : down) += 1;
     }
     CHECK(up >= 4);

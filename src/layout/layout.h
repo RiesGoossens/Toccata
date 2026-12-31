@@ -1,6 +1,8 @@
 #pragma once
+#include "model/marks.h"
 #include "model/score.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,6 +59,21 @@ struct Label {
     Point at;             // baseline
     enum Align { Left, Center, Right } align = Left;
     double size = 2;      // font size
+    bool bold = false;
+};
+
+// A marking that can be moved on its own. One that goes on to the next line has a part on each.
+struct PlacedMark {
+    MarkRef ref;
+    int system = 0;
+    double x = 0;        // of the moment that it belongs to
+    double y = 0;        // its baseline, or the middle of a crescendo
+    double standard = 0; // where that is if it has not been moved
+    double left = 0;     // what it covers
+    double top = 0;
+    double right = 0;
+    double bottom = 0;
+    bool continued = false; // from the line before
 };
 
 // Where a note or rest of one voice is on the page.
@@ -80,6 +97,14 @@ struct System {
     double highest = 0; // including notes and stems outside the staves
     double lowest = 0;
     std::vector<double> staffTops;
+    // Where markings stand, also those that are not there yet.
+    struct Lines {
+        double chords = 0;
+        double dynamics = 0;
+        std::array<double, maxVoices> lyrics = {}; // by voice
+    };
+    std::vector<Lines> lines = {}; // by staff
+    double tempo = 0;              // and rehearsal marks
 };
 
 struct Layout {
@@ -90,6 +115,7 @@ struct Layout {
     std::vector<Label> labels;
     std::vector<Slot> slots;
     std::vector<System> systems;
+    std::vector<PlacedMark> marks;
     std::vector<double> barStart; // x of each bar's left edge
     std::vector<double> musicStart; // x after a bar's key and time signature
     std::vector<double> barEnd;
@@ -118,6 +144,16 @@ struct Layout {
     };
     // Of one voice, or else of the voice whose note is nearest.
     std::optional<Hit> hitTest(Point p, std::optional<int> voice = {}) const;
+
+    // The marking at a point, or nullptr.
+    const PlacedMark* markAt(Point p) const;
+    // Where a marking goes if it is dragged from one point to another. From left to right it jumps from
+    // note to note, and up and down it moves in steps. Near its standard height it snaps to it.
+    struct Landing {
+        Moment to;
+        int lift = 0;
+    };
+    Landing landing(const Score& score, const PlacedMark& mark, Point from, Point to) const;
 };
 
 // One endless page, for looking at music without page breaks. The app itself shows pages.
