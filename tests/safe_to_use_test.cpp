@@ -316,8 +316,7 @@ TEST_CASE("Hints and the menu work with the mouse", "[safe]")
     };
     click(QStringLiteral("I"));
     CHECK(c.writing());
-    QTest::qWait(50); // the hints for write mode replace the others
-    click(QStringLiteral("A"));
+    Typist(window).type("a");
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4"));
     Typist(window).type("b"); // the score still has the keyboard
     CHECK(describeStaff(c.editor().score(), 0).starts_with("A4/4 B4/4"));

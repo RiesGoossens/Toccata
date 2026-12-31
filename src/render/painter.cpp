@@ -58,7 +58,10 @@ void paintSymbol(QPainter& painter, char32_t symbol, const QRectF& box, const QC
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(box.center());
     painter.scale(size, size);
-    painter.translate(-path.boundingRect().center());
+    // Notes stand with their heads on one line, as if they were all on the same staff line.
+    const bool note = symbol >= 0xE1D2 && symbol <= 0xE1DC;
+    const QPointF middle = path.boundingRect().center();
+    painter.translate(-middle.x(), note ? 1.4 : -middle.y());
     painter.fillPath(path, color);
     painter.restore();
 }

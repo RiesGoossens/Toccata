@@ -216,12 +216,141 @@ TEST_CASE("The toolbars work with the mouse and leave the keyboard to the score"
     CHECK(app.c().playing());
     button("Play or stop");
     CHECK_FALSE(app.c().playing());
-    click(window, QStringLiteral("100% ▾"));
+    click(window, QStringLiteral("100%"));
     QTest::qWait(60);
     click(window, QStringLiteral("Zoom in"));
     CHECK(app.c().view().zoom() == 1.1);
-    click(window, QStringLiteral("Search all commands"));
+    QQuickItem* search = nullptr; // a narrow window shows only its icon and key
+    const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String("searchButton"))
+            search = item;
+        for (QQuickItem* child : item->childItems())
+            look(child);
+    };
+    look(window->contentItem());
+    REQUIRE(search);
+    QTest::mouseClick(window, Qt::LeftButton, {}, search->mapToScene({search->width() / 2, search->height() / 2}).toPoint());
     CHECK(app.c().overlay() == Controller::PaletteOverlay);
+}
+
+TEST_CASE("The bottom of the window tells what your keys did, and the next keys show above", "[redesign]")
+{
+    QTemporaryDir folder;
+    App app(folder);
+    QQuickWindow* window = app.window.window();
+    writeSong(app);
+    auto* guide = window->findChild<QQuickItem*>(QStringLiteral("guide"));
+    REQUIRE(guide);
+    QTest::qWait(300);
+    CHECK_FALSE(guide->isVisible());
+    CHECK_FALSE(shows(window, "Transpose")); // no list of keys
+
+    // Whoever knows the keys does not see the card.
+    app.keys.type(";");
+    QTest::qWait(30);
+    CHECK_FALSE(guide->isVisible());
+    CHECK(shows(window, "Markings"));
+    app.keys.type("f");
+    QTest::qWait(300);
+    CHECK_FALSE(guide->isVisible());
+
+    // It stays away from the note, at the top of the page as well as further down.
+    const auto awayFromCursor = [&] {
+        const ScoreView* view = scoreOf(app);
+        const QRectF card = guide->mapRectToScene(guide->boundingRect());
+        const QRectF cursor = view->mapRectToScene(view->cursorArea());
+        UNSCOPED_INFO("card " << card.y() << " to " << card.bottom() << ", cursor " << cursor.y() << " to " << cursor.bottom());
+        return !card.intersects(cursor);
+    };
+    app.keys.type(";");
+    REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
+    CHECK(shows(window, "Staccato"));
+    CHECK(awayFromCursor());
+    save(window, "60-markings.png");
+    app.keys.press(Qt::Key_Escape);
+    CHECK_FALSE(guide->isVisible());
+    app.keys.type("d");
+    REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
+    CHECK(awayFromCursor());
+    save(window, "61-delete.png");
+    app.keys.press(Qt::Key_Escape);
+    app.keys.type("i4");
+    QTest::qWait(200);
+    save(window, "62-write.png");
+    app.window.controller().viewPointer()->setTheme(Appearance::Dark);
+    app.keys.type("/");
+    REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
+    CHECK(awayFromCursor());
+    save(window, "63-repeats-dark.png");
+    app.keys.press(Qt::Key_Escape);
+
+    // In a small window it has less room, and its keys scroll.
+    window->resize(800, 600);
+    QTest::qWait(60);
+    app.keys.type(";");
+    REQUIRE(QTest::qWaitFor([&] { return guide->isVisible(); }));
+    CHECK(awayFromCursor());
+    save(window, "65-markings-small.png");
+    app.keys.press(Qt::Key_Escape);
+    window->resize(1200, 800);
+    QTest::qWait(60);
+
+    // Without the keys on the buttons, the toolbars are lower.
+    const double height = scoreOf(app)->height();
+    app.window.controller().viewPointer()->setButtonKeys(false);
+    app.window.controller().viewPointer()->setTheme(Appearance::Light);
+    QTest::qWait(60);
+    CHECK(scoreOf(app)->height() > height);
+    save(window, "64-no-keys.png");
+}
+
+TEST_CASE("The text on a key is in its middle", "[redesign]")
+{
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() != QLatin1String("windows"))
+        SKIP("without a real display there are no fonts on Windows, only empty boxes");
+#endif
+    QTemporaryDir folder;
+    App app(folder);
+    QQuickWindow* window = app.window.window();
+    app.keys.press(Qt::Key_F1);
+    QTest::qWait(100);
+    QQuickWindow* sheet = front(window);
+    REQUIRE(sheet != window);
+    QImage picture = sheet->grabWindow();
+    const double scale = picture.width() / double(sheet->width());
+    int measured = 0;
+    const std::function<void(QQuickItem*)> measure = [&](QQuickItem* item) {
+        const QString text = item->property("text").toString();
+        // Capitals and digits only: others are higher, lower or not as wide on both sides.
+        static const QString even = QStringLiteral("HIMNTUVWXY");
+        if (item->isVisible() && QByteArray(item->metaObject()->className()).startsWith("KeyCap") && text.size() == 1 && even.contains(text)) {
+            const QRectF at = item->mapRectToScene(item->boundingRect());
+            if (at.top() > 100 && at.bottom() < sheet->height() - 40) {
+                const QRect box = QRectF(at.topLeft() * scale, at.size() * scale).toRect().adjusted(3, 3, -3, -3);
+                QRect ink;
+                for (int y = box.top(); y <= box.bottom(); ++y) {
+                    for (int x = box.left(); x <= box.right(); ++x) {
+                        if (picture.pixelColor(x, y).lightness() < 140)
+                            ink |= QRect(x, y, 1, 1);
+                    }
+                }
+                INFO(text.toStdString() << " " << ink.left() - box.left() << " " << box.right() - ink.right() << " " << ink.top() - box.top() << " " << box.bottom() - ink.bottom());
+                CHECK(std::abs((ink.left() - box.left()) - (box.right() - ink.right())) <= 1);
+                CHECK(std::abs((ink.top() - box.top()) - (box.bottom() - ink.bottom())) <= 1);
+                ++measured;
+            }
+        }
+        for (QQuickItem* child : item->childItems())
+            measure(child);
+    };
+    for (int i = 0; i < 4; ++i) {
+        measure(sheet->contentItem());
+        app.keys.press(Qt::Key_PageDown);
+        QTest::qWait(30);
+        picture = sheet->grabWindow();
+    }
+    CHECK(measured > 3);
 }
 
 TEST_CASE("The Keypad floats, remembers its place and never takes the keyboard", "[redesign]")

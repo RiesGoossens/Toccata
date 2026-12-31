@@ -29,6 +29,8 @@ class ScoreView : public QQuickPaintedItem {
     // For scroll bars, in pixels.
     Q_PROPERTY(QPointF scroll READ scroll NOTIFY scrollChanged)
     Q_PROPERTY(QSizeF content READ content NOTIFY scrollChanged)
+    // Where the cursor is in this item, to keep other things away from it.
+    Q_PROPERTY(QRectF cursorArea READ cursorArea NOTIFY scrollChanged)
 
 public:
     explicit ScoreView(QQuickItem* parent = nullptr);
@@ -42,6 +44,7 @@ public:
     const Layout& layout() const { return m_book.layout; }
     QPointF scroll() const { return m_scroll; }
     QSizeF content() const;
+    QRectF cursorArea() const;
     Q_INVOKABLE void scrollTo(QPointF corner);
 
     void paint(QPainter* painter) override;

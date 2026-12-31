@@ -97,8 +97,7 @@ TEST_CASE("A real score by keyboard alone, saved and opened again", "[real]")
 
         // The Markings menu shows what can follow.
         app.keys.type(";");
-        QTest::qWait(30);
-        CHECK(itemWithText(window->contentItem(), QStringLiteral("Staccato")));
+        CHECK(QTest::qWaitFor([&] { return itemWithText(window->contentItem(), QStringLiteral("Staccato")) != nullptr; }));
         save(window, "22-markings.png");
         app.keys.press(Qt::Key_Escape);
         app.keys.type("g");

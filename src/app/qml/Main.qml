@@ -11,13 +11,16 @@ Window {
     required property Controller app
     required property WindowFrame frame
 
-    readonly property color modeColor: app.writing ? Theme.write : Theme.edit
-    readonly property color modeLine: app.writing ? Theme.writeLine : Theme.editLine
+    // A low window keeps its room for the score; everything in the toolbars is in the menus too.
+    readonly property bool roomForFiles: height >= Theme.px(360)
+    readonly property bool roomForNotes: height >= Theme.px(430)
+    readonly property bool roomForAll: width >= Theme.px(1080)
 
     Binding { target: Theme; property: "highContrast"; value: root.app.view.highContrast }
     Binding { target: Theme; property: "dark"; value: root.app.view.dark }
     Binding { target: Theme; property: "darkPaper"; value: root.app.view.darkPaper }
     Binding { target: Theme; property: "size"; value: root.app.view.size }
+    Binding { target: Theme; property: "buttonKeys"; value: root.app.view.buttonKeys && root.height >= Theme.px(560) }
 
     // For the text fields, buttons and menus that Qt draws.
     palette {
@@ -171,97 +174,112 @@ Window {
         visible: root.app.page === Controller.ScorePage
         spacing: 0
 
-        // Files and playback.
-        Rectangle {
+        // Files, editing and playback.
+        ToolRow {
             Layout.fillWidth: true
-            // A low window keeps its room for the score; everything here is in the menus too.
-            visible: root.height >= Theme.px(360)
-            implicitHeight: files.implicitHeight + Theme.px(10)
-            color: Theme.toolbar
+            visible: root.roomForFiles
 
-            BarEdge {}
-            RowLayout {
-                id: files
-                anchors.verticalCenter: parent.verticalCenter
-                x: Theme.px(8)
-                width: parent.width - Theme.px(16)
-                Flow {
-                    Layout.fillWidth: true
-                    BarButton { app: root.app; icon: "new"; entry: root.app.bar.file_new }
-                    BarButton { app: root.app; icon: "open"; entry: root.app.bar.file_open }
-                    BarButton { app: root.app; icon: "save"; entry: root.app.bar.file_save }
-                    BarLine {}
-                    BarButton { app: root.app; icon: "undo"; entry: root.app.bar.edit_undo }
-                    BarButton { app: root.app; icon: "redo"; entry: root.app.bar.edit_redo }
-                    BarLine {}
-                    BarButton { app: root.app; icon: "rewind"; entry: root.app.bar.play_rewind }
-                    BarButton { app: root.app; icon: root.app.playing ? "stop" : "play"; entry: root.app.bar.play_toggle }
-                    BarButton { app: root.app; symbol: 0xE1D5; text: "= " + root.app.bar.tempo; entry: root.app.bar.tempo_set }
-                    BarLine {}
-                    BarButton {
-                        app: root.app
-                        text: root.app.bar.zoom + " ▾"
-                        entry: ({ title: qsTr("Zoom") })
-                        onClicked: zoomMenu.popup(this, 0, height)
-                        AppMenu {
-                            id: zoomMenu
-                            app: root.app
-                            items: root.app.zoomMenu
-                            onClosed: root.focusUnlessMenu()
-                        }
-                    }
-                }
-                BarButton {
-                    objectName: "searchButton"
-                    visible: root.width >= Theme.px(760)
-                    Layout.alignment: Qt.AlignTop
+            BarButton { app: root.app; icon: "new"; entry: root.app.bar.file_new }
+            BarButton { app: root.app; icon: "open"; entry: root.app.bar.file_open }
+            BarButton { app: root.app; icon: "save"; entry: root.app.bar.file_save }
+            BarLine {}
+            BarButton { app: root.app; icon: "undo"; entry: root.app.bar.edit_undo }
+            BarButton { app: root.app; icon: "redo"; entry: root.app.bar.edit_redo }
+            BarLine { visible: root.roomForAll }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "select"; on: root.app.selecting; entry: root.app.bar.select_start }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "copy"; entry: root.app.bar.music_copy }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "paste"; entry: root.app.bar.music_paste }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "delete"; entry: root.app.bar.music_delete }
+            BarLine { visible: root.roomForAll }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "repeat"; entry: root.app.bar.music_repeat }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "again"; entry: root.app.bar.edit_again }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "send"; entry: root.app.bar.music_send }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "transpose"; entry: root.app.bar.music_transpose }
+            BarButton { visible: root.roomForAll; app: root.app; icon: "goto"; entry: root.app.bar.cursor_goto }
+            BarLine {}
+            BarButton { app: root.app; icon: "rewind"; entry: root.app.bar.play_rewind }
+            BarButton { app: root.app; icon: root.app.playing ? "stop" : "play"; on: root.app.playing; entry: root.app.bar.play_toggle }
+            BarButton { app: root.app; symbol: 0xE1D5; text: "= " + root.app.bar.tempo; entry: root.app.bar.tempo_set }
+            BarLine {}
+            BarButton {
+                app: root.app
+                text: root.app.bar.zoom
+                opens: true
+                entry: ({ title: qsTr("Zoom") })
+                onClicked: zoomMenu.popup(this, 0, height)
+                AppMenu {
+                    id: zoomMenu
                     app: root.app
-                    framed: true
-                    showKeys: true
-                    text: qsTr("Search all commands")
-                    entry: root.app.bar.app_palette
+                    items: root.app.zoomMenu
+                    onClosed: root.focusUnlessMenu()
                 }
+            }
+
+            atRight: BarButton {
+                objectName: "searchButton"
+                visible: root.width >= Theme.px(760)
+                app: root.app
+                framed: true
+                showKeys: true
+                icon: "search"
+                iconSize: 16
+                text: root.width >= Theme.px(1180) ? qsTr("Search") : ""
+                entry: root.app.bar.app_palette
             }
         }
 
-        // Notes.
-        Rectangle {
+        // The mode, and notes.
+        ToolRow {
             Layout.fillWidth: true
-            visible: root.height >= Theme.px(430)
-            implicitHeight: notes.implicitHeight + Theme.px(10)
-            color: Theme.toolbar
+            visible: root.roomForNotes
+            lineColor: root.app.writing ? Theme.writeLine : Theme.edge
+            lineWidth: root.app.writing ? 2 : 1
 
-            BarEdge {}
-            Flow {
-                id: notes
-                anchors.verticalCenter: parent.verticalCenter
-                x: Theme.px(8)
-                width: parent.width - Theme.px(16)
-                BarButton { app: root.app; framed: true; showKeys: !root.app.writing; text: qsTr("Write"); entry: root.app.bar.write }
-                Repeater {
-                    model: root.app.noteBar.length
-                    Row {
-                        id: place
-                        required property int index
-                        readonly property var note: root.app.noteBar[index]
-                        BarLine { visible: place.note.line }
-                        BarButton {
-                            app: root.app
-                            symbol: place.note.symbol
-                            icon: symbol === 0 && text === "" ? "tie" : ""
-                            text: place.note.text
-                            entry: place.note
-                        }
+            ModeSwitch { app: root.app }
+            Repeater {
+                model: root.app.noteBar.length
+                Row {
+                    id: place
+                    required property int index
+                    readonly property var note: root.app.noteBar[index]
+                    BarLine { visible: place.note.line }
+                    BarButton {
+                        app: root.app
+                        symbol: place.note.symbol
+                        icon: symbol === 0 && text === "" ? "tie" : ""
+                        text: place.note.text
+                        entry: place.note
                     }
                 }
-                BarLine {}
-                BarButton { app: root.app; framed: true; showKeys: true; text: qsTr("Keypad"); on: root.app.view.keypad; entry: root.app.bar.app_keypad }
+            }
+            BarLine {}
+            Repeater {
+                model: root.app.groupBar.length
+                BarButton {
+                    required property int index
+                    app: root.app
+                    entry: root.app.groupBar[index]
+                    icon: entry.icon
+                    symbol: entry.symbol
+                    opens: true
+                    on: root.app.pendingText === entry.key
+                    onClicked: on ? root.app.pressKey("Esc") : root.app.pressKey(entry.key)
+                }
+            }
+            BarLine { visible: root.roomForAll }
+            BarButton { visible: root.roomForAll; app: root.app; text: qsTr("Key"); entry: root.app.bar.key_set }
+            BarButton { visible: root.roomForAll; app: root.app; text: qsTr("Time"); entry: root.app.bar.time_set }
+            BarButton { visible: root.roomForAll; app: root.app; text: qsTr("Lyrics"); entry: root.app.bar.lyrics_set }
+
+            atRight: Row {
+                BarButton { app: root.app; icon: "keypad"; on: root.app.view.keypad; entry: root.app.bar.app_keypad }
+                BarButton { app: root.app; icon: "help"; entry: root.app.bar.app_cheatSheet }
             }
         }
 
         ScoreTabs {
             Layout.fillWidth: true
-            visible: root.height >= Theme.px(430)
+            visible: root.roomForNotes
             app: root.app
         }
 
@@ -318,126 +336,68 @@ Window {
             }
         }
 
+        // What your keys did, and where you are.
         Rectangle {
+            objectName: "status"
             Layout.fillWidth: true
-            Layout.preferredHeight: 3
-            color: root.modeLine
-        }
-
-        // Status: mode, what the next note will be, where you are, what just happened.
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: status.implicitHeight
+            implicitHeight: Theme.px(34)
             color: Theme.toolbar
-            ColumnLayout {
+            Rectangle { width: parent.width; height: 1; color: Theme.edge }
+            RowLayout {
                 id: status
-                width: parent.width
-                spacing: 0
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.margins: 10
-                    Layout.bottomMargin: 4
-                    spacing: Theme.px(14)
+                x: Theme.px(14)
+                width: parent.width - 2 * x
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.px(14)
 
-                    Rectangle {
-                        implicitWidth: modeText.implicitWidth + Theme.px(20)
-                        implicitHeight: modeText.implicitHeight + 8
-                        radius: 4
-                        color: root.modeColor
-                        Text {
-                            id: modeText
-                            anchors.centerIn: parent
-                            text: root.app.writing ? qsTr("WRITE") : root.app.selectedVoice > 0 ? qsTr("SELECT VOICE %1").arg(root.app.selectedVoice) : root.app.selecting ? qsTr("SELECT") : qsTr("EDIT")
-                            color: Theme.onBadge
-                            font.bold: true
-                            font.pixelSize: Theme.px(13)
-                        }
-                    }
-                    Text {
-                        visible: root.app.writing
-                        text: root.app.inputText
-                        color: Theme.ink
-                        font.pixelSize: Theme.px(14)
-                        font.bold: true
-                    }
-                    Text {
-                        text: root.app.positionText
-                        color: Theme.quiet
-                        font.pixelSize: Theme.px(14)
-                    }
-                    Text {
-                        visible: root.app.playing
-                        text: qsTr("Playing")
-                        color: Theme.play
-                        font.pixelSize: Theme.px(14)
-                        font.bold: true
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignRight
-                        elide: Text.ElideLeft
-                        text: root.app.pendingText !== "" ? root.app.pendingText + " …" : root.app.message
-                        color: root.app.pendingText === "" && root.app.messageIsError ? Theme.error : Theme.ink
-                        font.pixelSize: Theme.px(14)
-                        font.bold: root.app.pendingText !== ""
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                    }
+                KeyCap {
+                    visible: root.app.pendingText !== ""
+                    text: root.app.pendingText
                 }
-
-                // Hints: the keys that make sense now.
-                Flickable {
-                    objectName: "hints"
+                Text {
                     Layout.fillWidth: true
-                    Layout.margins: 10
-                    Layout.topMargin: 4
-                    // A low window keeps its room for the score. The wheel shows the rest, and so does F1.
-                    readonly property real rowHeight: (hintFlow.children[0]?.height ?? Theme.px(20)) + hintFlow.spacing
-                    readonly property int rowsThatFit: Math.max(1, Math.floor((root.height * 0.25 + hintFlow.spacing) / rowHeight))
-                    implicitHeight: Math.min(hintFlow.implicitHeight, rowsThatFit * rowHeight - hintFlow.spacing)
-                    ScrollBar.vertical: ScrollBar { policy: parent.contentHeight > parent.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; focusPolicy: Qt.NoFocus }
-                    contentHeight: hintFlow.implicitHeight
-                    boundsBehavior: Flickable.StopAtBounds
-                    clip: true
-                    Flow {
-                        id: hintFlow
-                        width: parent.width
-                        spacing: Theme.px(14)
-
-                        Repeater {
-                            model: root.app.hints
-                            Row {
-                                id: hint
-                                required property var modelData
-                                spacing: Theme.px(5)
-                                Repeater {
-                                    model: hint.modelData.keys
-                                    KeyCap {
-                                        required property var modelData
-                                        text: modelData.text
-                                        clickable: modelData.key !== "1-9"
-                                        onClicked: {
-                                            if (!root.app.asking)
-                                            root.app.pressKey(modelData.key)
-                                            else if (modelData.key === "Esc")
-                                            root.app.cancelQuestion()
-                                            else
-                                            question.accept()
-                                        }
-                                    }
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: hint.modelData.label
-                                    color: Theme.quiet
-                                    font.pixelSize: Theme.px(12)
-                                }
-                            }
-                        }
-                    }
+                    elide: Text.ElideRight
+                    text: root.app.pendingText !== "" ? root.app.pendingTitle : root.app.message
+                    color: root.app.pendingText === "" && root.app.messageIsError ? Theme.error : Theme.ink
+                    font.pixelSize: Theme.px(13)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                Text {
+                    visible: root.app.playing
+                    text: qsTr("Playing")
+                    color: Theme.play
+                    font.pixelSize: Theme.px(13)
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    // The switch above shows the mode, if there is room for it.
+                    readonly property string mode: root.app.selectedVoice > 0 ? qsTr("Selecting voice %1").arg(root.app.selectedVoice)
+                                                 : root.app.selecting ? qsTr("Selecting") : root.roomForNotes ? "" : root.app.writing ? qsTr("Write") : qsTr("Edit")
+                    visible: text !== ""
+                    text: [mode, root.app.writing ? root.app.inputText : ""].filter(part => part).join(": ")
+                    color: root.app.writing ? Theme.writeText : Theme.accent
+                    font.pixelSize: Theme.px(13)
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    Layout.maximumWidth: root.width * 0.5
+                    elide: Text.ElideRight
+                    text: root.app.positionText
+                    color: Theme.quiet
+                    font.pixelSize: Theme.px(13)
                 }
             }
         }
+    }
+
+    // The next keys, while a command waits for one.
+    KeyGuide {
+        id: guide
+        app: root.app
+        room: Qt.rect(0, score.mapToItem(null, 0, 0).y, root.width, score.height)
+        away: score.mapToItem(null, score.cursorArea)
+        wanted: root.app.page === Controller.ScorePage && root.app.pendingText !== "" && !root.app.asking
     }
 
     StartPage {
