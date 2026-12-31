@@ -52,7 +52,7 @@ Window {
     // The pop-up window that waits for the user. The last one opened comes first.
     readonly property DialogWindow front: choiceWindow.wanted ? choiceWindow : captureWindow.wanted ? captureWindow : overlayWindow ? overlayWindow
                                         : questionWindow.wanted ? questionWindow : null
-    readonly property DialogWindow overlayWindow: [null, paletteWindow, keysWindow, sheetWindow, printWindow, preferencesWindow][app.overlay]
+    readonly property DialogWindow overlayWindow: [null, paletteWindow, keysWindow, sheetWindow, printWindow, preferencesWindow, newsWindow][app.overlay]
     onFrontChanged: {
         app.front = front
         if (front)
@@ -506,6 +506,19 @@ Window {
         onBegun: preferences.begin()
         onDismissed: root.app.closeOverlay()
         PreferencesPage { id: preferences; anchors.fill: parent; focus: true; app: root.app }
+    }
+    DialogWindow {
+        id: newsWindow
+        app: root.app
+        owner: root
+        wanted: root.app.overlay === Controller.NewsOverlay
+        title: qsTr("What’s new")
+        resizable: true
+        roomWidth: Theme.px(680)
+        roomHeight: Theme.px(640)
+        onBegun: whatsNew.begin()
+        onDismissed: root.app.closeOverlay()
+        WhatsNew { id: whatsNew; anchors.fill: parent; focus: true; app: root.app }
     }
     DialogWindow {
         id: captureWindow

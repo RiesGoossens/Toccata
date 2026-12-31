@@ -2,6 +2,14 @@
 
 The newest version is at the top. The keys are the standard ones; the toolbars and `F1` show yours.
 
+## 1.0.0: The first release
+
+**New**
+- **An installer.** It puts Toccata in the Start menu and needs no administrator password. A newer version installs over the old one. Your scores, settings and unsaved work stay where they are, also if you uninstall.
+- **Double-click a score** to open it in Toccata.
+- **What's new** shows once after an update, with everything since the version you had. Find it again under Help or with `Ctrl+K`.
+- Each version has its own page on GitHub, with the installer, a zip file that needs no installation, and this list.
+
 ## 0.8.0: A calmer window
 
 **New**

@@ -2,20 +2,26 @@
 
 A music notation program that you can run entirely from the keyboard. Write music as fast as you can think it.
 
-This is an early version. You can write for strings, woodwinds, brass, piano and voices, with several
+You can write for strings, woodwinds, brass, piano and voices, with several
 voices on a staff, triplets, slurs, dynamics, ornaments, grace notes, repeats, clef changes, lyrics and chord symbols. Several scores can be open at once, each in its own tab. You can copy, repeat, send to another
 instrument, transpose and listen, then print the score and its parts or exchange it with other programs. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
 ![Two open scores in tabs, and a page with a pickup bar, repeats, endings, grace notes and ornaments](docs/screenshot.png)
 
-## Try it on Windows
+## Install it on Windows
 
-1. Open the newest successful run under [Actions](https://github.com/RiesGoossens/Toccata/actions/workflows/build.yml) (sign in to GitHub first).
-2. Download **Toccata-…-Windows** (with the version number) at the bottom of the page and unzip it.
-3. Run `Toccata.exe`. Windows may warn that the publisher is unknown, because the app is not signed.
+1. Open the [newest release](https://github.com/RiesGoossens/Toccata/releases/latest) and download **Toccata-…-Setup.exe** (with the version number).
+2. Run it. It needs no administrator password. You need 64-bit Windows 10 (1809 or newer) or Windows 11.
+3. Start Toccata from the Start menu, or double-click a `.toccata` file.
 
-What changed in each version is in the [list of changes](CHANGELOG.md).
+Windows may show "Windows protected your PC", because Toccata is not signed with a paid certificate. If you downloaded it from
+the page above, choose **More info** and then **Run anyway**.
+
+To update, install the newer version over the old one. Your scores, settings and unsaved work stay where they are, also if you
+uninstall. If you would rather not install anything, take the zip file from the same page.
+
+What changed in each version is in the [list of changes](CHANGELOG.md), and in the app under **Help**.
 
 ## First melody
 
@@ -193,8 +199,9 @@ one. Undo simply goes back to the earlier score.
 
 `main` holds the newest approved version. Work on the next one happens on a branch of its own, such as `version/0.5.0`:
 a milestone raises the middle number, fixes raise the last one. Each push is tested on Linux and Windows and gives a
-Windows download to try. When a version is finished, it goes into `main` through one pull request, and GitHub gives it a tag such as
-`v0.5.0`. An installer and official releases come with 1.0; see the [plan](docs/PLAN.md).
+Windows download to try, under [Actions](https://github.com/RiesGoossens/Toccata/actions/workflows/build.yml). When a version is
+finished, it goes into `main` through one pull request. GitHub then gives it a tag such as `v1.0.0` and prepares a draft release
+with the installer and the zip file, which the owner publishes. See the [plan](docs/PLAN.md).
 
 ## Licence
 

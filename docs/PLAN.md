@@ -10,7 +10,7 @@
 | 6 | **Interface redesign** (below) | Done, version 0.6.0 |
 | 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
 | 8 | **Polish before 1.0:** a clean bottom line, keys on the buttons, new icons, a switch for Edit and Write | Done, version 0.8.0 |
-| 1.0 | **Installer and releases** (below) | Not started. Comes after milestone 8 |
+| 1.0 | **Installer and releases** (below) | Done, version 1.0.0 |
 | Later | **Later list:** linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
 
 Each milestone starts only after your go-ahead.
@@ -24,7 +24,7 @@ Each milestone starts only after your go-ahead.
    - **A test scenario** as a checklist: which keys to press and what should happen. I go through it in the real app first. It ends with a short check that older things still work, and with what only you can judge.
 4. You try it, tick the steps that work and write remarks in a comment. Fixes go to the same branch.
 5. You merge, so `main` always holds the newest version you approved.
-6. GitHub then tests `main` once more and gives it a tag, such as `v0.5.0`. This makes no GitHub release before 1.0.
+6. GitHub then tests `main` once more and gives it a tag, such as `v1.0.0`, and prepares a draft release. You press Publish.
 
 # Version 1.0: installer and releases
 
@@ -38,7 +38,10 @@ This comes after milestone 8.
 - **What's new on GitHub:** each release shows that version's part of `CHANGELOG.md`.
 - **What's new in the app:** shown once, the first time you open the app after an update, with every version since the one you had. Not after a first install. It closes with `Esc`, a screen reader reads it, and `Ctrl+K` opens it again.
 - **Check in the build:** install silently, start the app, install over it, uninstall, and confirm that settings are still there.
-- **Windows warning:** an unsigned installer shows "unknown publisher". SignPath offers free signing to open-source projects that qualify, so look into that first. Paid certificates are the alternative.
+- **Windows warning:** you decided on 31 December 2026 to leave 1.0 unsigned. The README and the release page explain the warning. What was found then:
+  - Only an install from the Microsoft Store never warns. It is free, and needs an account with an identity check.
+  - Any certificate still warns until many people have installed the app. Certum's for open source starts at €49. SignPath's is free, but the app must have a public release first.
+- **Open Toccata first closes:** setup and uninstall ask you to close it, and never do so themselves.
 
 # Milestone 8: polish before 1.0
 

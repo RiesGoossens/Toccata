@@ -27,6 +27,7 @@ struct AppOptions {
     QString file;              // opened at once
     // Stands in for the system's file dialog in tests. Gets whether it is for saving; empty = cancelled.
     std::function<QString(bool)> chooseFile;
+    bool tellNews = false;     // shows what is new after an update
     bool ownTitleBar = false; // draws it on any system, for tests; on Windows it always does
     QString printToFile; // for tests, instead of paper
 };
@@ -68,6 +69,8 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QQuickWindow* front READ front WRITE setFront NOTIFY frontChanged) // told by the window
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
     Q_PROPERTY(QVariantMap choice READ choice NOTIFY changed)
+    Q_PROPERTY(QVariantList news READ news NOTIFY newsChanged)
+    Q_PROPERTY(bool newsAfterUpdate READ newsAfterUpdate NOTIFY newsChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY changed)
     Q_PROPERTY(int currentTab READ currentTab NOTIFY changed)
     Q_PROPERTY(QVariantList startItems READ startItems NOTIFY startItemsChanged)
@@ -77,7 +80,7 @@ public:
     Q_ENUM(Page)
 
     // What lies over the page.
-    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay, PrintOverlay, PreferencesOverlay };
+    enum Overlay { NoOverlay, PaletteOverlay, KeysOverlay, CheatSheetOverlay, PrintOverlay, PreferencesOverlay, NewsOverlay };
     Q_ENUM(Overlay)
 
     // A question with buttons, each with a key. The first is what Enter does.
@@ -134,6 +137,11 @@ public:
     bool isOpen(int scoreId) const { return tabOf(scoreId) >= 0; }
 
     Overlay overlay() const { return m_overlay; }
+    // Versions and what changed in them; see newsAfter().
+    QVariantList news() const { return m_news; }
+    bool newsAfterUpdate() const { return m_newsAfterUpdate; }
+    // Once the window is there: shows what is new if this is another version than the last time.
+    void begin();
     KeyScreen* keys() { return &m_keys; }
     PrintScreen* printScreen() { return &m_print; }
     const PrintScreen& paper() const { return m_print; }
@@ -223,6 +231,7 @@ public:
 Q_SIGNALS:
     void changed();
     void startItemsChanged();
+    void newsChanged();
     void folderWanted(const QUrl& suggestion);
     void fileWanted(bool saving, const QUrl& suggestion, const QString& filter, const QString& suffix);
     // For screen readers: what just changed.
@@ -253,6 +262,7 @@ private:
     void showKeys() override;
     void showCheatSheet() override;
     void showPreferences() override;
+    void showNews() override;
     void toggleKeypad() override;
     void turnKeypad(int by) override;
     void zoom(int by) override;
@@ -324,6 +334,8 @@ private:
     KeyScreen m_keys;
     PrintScreen m_print;
     Overlay m_overlay = NoOverlay;
+    QVariantList m_news;
+    bool m_newsAfterUpdate = false;
     QString m_spoken; // the last position that was announced
     bool m_spokenWriting = false;
     int m_timer = 0;
