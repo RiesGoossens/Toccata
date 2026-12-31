@@ -11,9 +11,21 @@
 | 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
 | 8 | **Polish before 1.0:** a clean bottom line, keys on the buttons, new icons, a switch for Edit and Write | Done, version 0.8.0 |
 | 1.0 | **Installer and releases** (below) | Done, version 1.0.0 |
-| Later | **Later list:** linked parts, multi-edit, MIDI input, snapshots, templates, drums and tabs, AI and MCP, video, ideas shelf, MuseScore files | |
+| 1.1 | **New score fonts and marks that snap** (below) | In progress |
+| 1.2 | **Missing signs and text in the score** (below) | |
+| 1.3 | **Better sounds:** your own SoundFonts, and a free orchestra to download (below) | |
+| 1.4 | **Faster writing:** MIDI keyboard, editing several places at once, templates, tabs that you can drag, and small wishes (below) | |
+| 1.5 | **Linked parts:** change a part and the score follows, and the other way round | |
+| 1.6 | **Versions and ideas:** snapshots of a score, and a shelf for loose fragments | |
+| 1.7 | **Drums and guitar tabs**, with chord diagrams, bends, capo and other tunings | |
+| 1.8 | **MuseScore files, first version:** open them with their fonts, and a list of what was left out | |
+| 1.9 | **Instrument plug-ins:** play through VST3 instruments that you own | |
+| 1.10 | **AI and MCP:** an assistant can work on your score | |
+| 1.11 | **Video:** write music to a film | |
+| 1.12–1.17 | **Closer to MuseScore** (below) | Proposed |
+| 2.0 | **MuseScore files, complete:** they open with nothing missing (below) | Proposed |
 
-Each milestone starts only after your go-ahead.
+Each milestone starts only after your go-ahead. The order can change. "Proposed" means that you have not decided yet.
 
 # How versions work
 
@@ -25,6 +37,61 @@ Each milestone starts only after your go-ahead.
 4. You try it, tick the steps that work and write remarks in a comment. Fixes go to the same branch.
 5. You merge, so `main` always holds the newest version you approved.
 6. GitHub then tests `main` once more and gives it a tag, such as `v1.0.0`, and prepares a draft release. You press Publish.
+
+# After 1.0
+
+You asked for this order on 31 December 2026. Your goal is that a MuseScore file opens in Toccata with nothing missing.
+
+## 1.1: New score fonts and marks that snap
+
+- **Fonts first,** because the heights for snapping depend on them. The score gets the fonts of MuseScore's standard theme: Leland for the music and Edwin for the text, both under the SIL Open Font License. Until 1.0 the text used the system's font. The sizes in `layout.cpp` are Bravura's and have to be measured again. The rest of the app keeps its own font.
+- **Left and right:** a mark jumps from note to note and belongs to the note it lands on, so playback follows.
+- **Height:** each kind of mark has one standard height for the whole score. Where notes are in the way, all marks of that kind on that line move out together.
+- **Dragging away:** up or down in small, even steps, and pulled back close to the standard height. This is how I read your "incremental".
+- **After moving,** a mark keeps its distance from the standard height. One command puts it back.
+- Everything works from the keyboard too. Staccato dots, accents and ornaments stay close to their note, but can be moved.
+
+## 1.2: Missing signs and text in the score
+
+- **Signs:** 8va lines, tremolos, arpeggios, glissandos, accidentals on ornaments, breath marks, second verses, fingerings, playing techniques, pedal marks and quintuplets.
+- **Proposed: typing in the score** instead of in a pop-up, for lyrics, chord symbols, title, composer, tempos and free text. Key, time, transpose and go to keep their window. Typing many words at once stays possible.
+- **Proposed: text that snaps above bars,** for one instrument or for everybody.
+- You asked for the two text features after the other updates. I suggest them here, because free text is new in 1.2 and would otherwise get a pop-up that is replaced later. If 1.2 gets too large to test at once, it becomes two versions.
+
+## 1.3: Better sounds
+
+- **Muse Sounds are not possible** without permission from Muse Group. Its help page says that they [cannot be loaded in other programs](https://support.musehub.com/en/articles/15070615-what-are-musesounds).
+- **Possible instead:** SoundFonts that you have, and a smaller version of [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) and [VCSL](https://github.com/sgossner/VCSL), both CC0, as an optional download. We compare them by ear first.
+
+## 1.4: Small wishes
+
+- **`Ctrl+Enter` in the command search** changes the key of a command.
+- **Instrument names under recent files,** with the folder when two scores have the same name.
+- **Key settings as a table,** with a column for each mode.
+- **A double-click on a second score** opens it in a new tab. In 1.0 it opens a second window.
+
+## 1.12 to 1.17: closer to MuseScore (proposed)
+
+This compares Toccata 1.0 with the [MuseScore handbook](https://handbook.musescore.org/llms.txt). The lists that 1.8 gives for your own scores can change the order.
+
+- **1.12 Score themes and big band:** themes with their own fonts, such as Finale Broadway for big band and Petaluma for jazz, both under the Open Font License. Also falls, doits, scoops and plops, slash notation and swing.
+- **1.13 Page layout:** line and page breaks, spacing, headers and footers, text blocks, pictures, several movements, hidden empty staves, brackets, small staves, bar number settings, hidden and coloured items.
+- **1.14 Rhythm and bars:** all tuplets, very short and very long notes, combined time signatures or one per staff, bars without metre, all barlines, repeated bars, beams and stems of your choice, gradual tempo changes.
+- **1.15 Pitch and expression:** quarter tones, noteheads, unusual key signatures, the remaining clefs, articulations and dynamics, trill lines and free lines, *laissez vibrer*, cue notes, notes that cross between staves, brackets around notes, loose symbols, a player who changes instrument.
+- **1.16 All instruments:** 1.0 has 19. Also signs for harp, accordion and bagpipe, figured bass and vocal range.
+- **1.17 Playback and mixer:** volume, balance, reverb, mute and solo for each instrument, and sounds that change during the score.
+
+## 2.0: MuseScore files, complete (proposed)
+
+Ready when a set of real MuseScore files opens with an empty list of things left out. Three limits remain:
+
+- Muse Sounds do not come along.
+- Toccata draws the page itself, so spacing can differ slightly.
+- MuseScore can change its file format without warning, so new versions of it need updates here.
+
+## Not in a version yet
+
+- **The Windows warning** (see version 1.0).
 
 # Version 1.0: installer and releases
 
@@ -122,13 +189,11 @@ After trying 0.6.0 you also decided:
 - Every pop-up is a real window in the style of Windows 11.
 - The menu bar sits inside the title bar. This replaces the normal Windows title bar in part 3 above.
 
-## Not approved: ask before building
+## Decided later
 
-- **Menu items that need new features**, and a "Change its key" shortcut (`Ctrl+Enter`) in the palette.
-- **Instrument names under recent files.** The app shows the folder now.
-- **Table layout for key settings** with a column per mode, as in the mockup. The app now groups by mode.
+On 31 December 2026 you approved the last three ideas from the mockups. They are in version 1.4, above. No other idea in the mockups is open.
 
-Two points from this list in `DESIGN.md` are already settled:
+Two other points from the list in `DESIGN.md` were settled before:
 - **Number keys for recent files** exist since milestone 2. They stay unless you want them removed.
 - **The cursor follows the mode colour** already.
 
