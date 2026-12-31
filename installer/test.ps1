@@ -22,7 +22,9 @@ function Run([string] $file, [string[]] $arguments) {
 }
 $silent = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 
-if ((Test-Path $app) -or (Test-Path $data)) { throw "Toccata is on this computer already. This test would change it." }
+# Qt keeps a cache in the data folder for any copy of Toccata that ran here, which does not matter.
+$found = @($app; Get-ChildItem $data -ErrorAction SilentlyContinue | Where-Object Name -ne "cache" | ForEach-Object FullName) | Where-Object { Test-Path $_ }
+if ($found) { throw "Toccata is on this computer already, and this test would change it: $($found -join ', ')" }
 
 Check ((Run $Setup $silent) -eq 0) "installs without questions"
 Check (Test-Path "$app\Toccata.exe") "is in the user's own programs folder"
