@@ -42,6 +42,7 @@ public:
     virtual void showKeys() = 0;
     virtual void showCheatSheet() = 0;
     virtual void showPreferences() = 0;
+    virtual void showNews() = 0;
     virtual void toggleKeypad() = 0;
     virtual void turnKeypad(int by) = 0;
     virtual void zoom(int by) = 0;       // 0 goes back to normal

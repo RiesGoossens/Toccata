@@ -92,7 +92,7 @@ const std::vector<Item>& menuTree()
                         go("bars.remove", {{"else", "bar"}})}),
         sub("&Tools", {both("mode.write", "mode.edit"), line, go("play.toggle"), go("play.rewind"), line, go("range.next"), line,
                        go("app.palette"), go("app.keys")}),
-        sub("&Help", {go("app.cheatSheet")}),
+        sub("&Help", {go("app.cheatSheet"), go("app.news")}),
     };
     return tree;
 }

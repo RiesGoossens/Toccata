@@ -33,6 +33,7 @@ Window::Window(AppOptions options) : m_controller(options)
     m_controller.addWindow(m_window);
     m_frame.attach(m_window, options.ownTitleBar); // before it shows, so that it does not change size
     m_window->show();
+    m_controller.begin();
 }
 
 } // namespace toccata

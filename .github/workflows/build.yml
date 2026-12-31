@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # On main every push is finished, or a version could miss its tag and release.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +43,7 @@ jobs:
       # the floating Keypad, which must not take the keyboard from the score.
       - run: New-Item -ItemType Directory pictures | Out-Null
         shell: pwsh
-      - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign],[tabs]" --durations yes
+      - run: pixi run --skip-deps build/toccata_e2e.exe "[exchange],[redesign],[tabs],[news]" --durations yes
         timeout-minutes: 4 # a window that waits for a mouse or a key would wait forever
         env:
           QT_QPA_PLATFORM: windows
@@ -87,23 +88,53 @@ jobs:
           name: Toccata-${{ steps.version.outputs.number }}-Windows
           path: ${{ runner.temp }}/Toccata
           if-no-files-found: error
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Qp "/DAppVersion=$env:VERSION" "/DAppFolder=$env:RUNNER_TEMP\Toccata" "/O$env:RUNNER_TEMP\setup" installer/toccata.iss
+          if ($LASTEXITCODE) { throw "The installer could not be made." }
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+      - name: Install, update and uninstall
+        timeout-minutes: 10
+        shell: pwsh
+        run: installer/test.ps1 -Setup "$env:RUNNER_TEMP/setup/Toccata-$env:VERSION-Setup.exe" -Version $env:VERSION
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Toccata-${{ steps.version.outputs.number }}-Setup
+          path: ${{ runner.temp }}/setup/*.exe
+          if-no-files-found: error
 
-  # A version that was merged into main gets a tag, such as v0.5.0. A tag that exists is never moved.
-  tag:
+  # A version that was merged into main gets a tag, such as v1.0.0, and a draft release with the files that
+  # were tested above. Someone has to publish the draft. A tag that exists is never moved.
+  release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'RiesGoossens/Toccata'
     needs: [linux, windows]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
-      - name: Tag the version
+      - name: Tag the version and prepare its release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -nE 's/^project\(Toccata VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CMakeLists.txt)
           if [ -z "$version" ]; then echo "No version found."; exit 1; fi
           found=$(git ls-remote --tags origin "refs/tags/v$version")
-          if [ -n "$found" ]; then echo "v$version exists already."; exit 0; fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
+          if [ -z "$found" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
+          elif [ "${found%%[[:space:]]*}" != "$GITHUB_SHA" ]; then
+            echo "v$version exists already, for another commit."; exit 0
+          fi
+          releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "v$version" <<< "$releases"; then echo "v$version has a release already."; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" --name "Toccata-$version-Setup" --dir files
+          gh run download "$GITHUB_RUN_ID" --name "Toccata-$version-Windows" --dir Toccata
+          zip -qr "files/Toccata-$version-Windows.zip" Toccata
+          installer/release-notes.sh "$version" > notes.md
+          gh release create "v$version" files/* --draft --verify-tag --title "Toccata $version" --notes-file notes.md

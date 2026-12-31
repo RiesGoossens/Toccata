@@ -98,7 +98,7 @@ inline void chooseMenu(QQuickWindow* window, const std::vector<const char*>& pat
 {
     for (const char* text : path) {
         QTest::qWait(60);
-        click(window, QString::fromLatin1(text));
+        click(window, QString::fromUtf8(text));
     }
     QTest::qWait(60);
 }

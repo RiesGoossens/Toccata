@@ -1,5 +1,6 @@
 #include "app/controller.h"
 
+#include "app/news.h"
 #include "platform/keys.h"
 
 #include "model/instruments.h"
@@ -819,7 +820,7 @@ bool Controller::worksHere(const std::string& command) const
 {
     if (m_page == ScorePage)
         return true;
-    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "app.preferences" || command == "view.size"
+    return command == "app.palette" || command == "app.keys" || command == "app.cheatSheet" || command == "app.preferences" || command == "app.news" || command == "view.size"
         || command == "view.contrast" || command == "view.theme" || command == "view.paper" || command == "file.open" || (command == "file.new" && m_page == StartPage);
 }
 
@@ -975,6 +976,26 @@ void Controller::showPalette() { m_overlay = PaletteOverlay; }
 void Controller::showKeys() { m_overlay = KeysOverlay; }
 void Controller::showCheatSheet() { m_overlay = CheatSheetOverlay; }
 void Controller::showPreferences() { m_overlay = PreferencesOverlay; }
+void Controller::showNews()
+{
+    m_news = newsAfter(listOfChanges(), {});
+    m_newsAfterUpdate = false;
+    Q_EMIT newsChanged();
+    m_overlay = NewsOverlay;
+}
+
+void Controller::begin()
+{
+    if (!m_options.tellNews)
+        return;
+    m_news = newsOnStart(m_options.dataFolder, QStringLiteral(TOCCATA_VERSION), listOfChanges());
+    if (m_news.isEmpty())
+        return;
+    m_newsAfterUpdate = true;
+    Q_EMIT newsChanged();
+    m_overlay = NewsOverlay;
+    update();
+}
 
 void Controller::toggleKeypad()
 {
