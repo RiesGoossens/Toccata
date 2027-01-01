@@ -11,7 +11,7 @@
 | 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
 | 8 | **Polish before 1.0:** a clean bottom line, keys on the buttons, new icons, a switch for Edit and Write | Done, version 0.8.0 |
 | 1.0 | **Installer and releases** (below) | Done, version 1.0.0 |
-| 1.1 | **New score fonts and marks that snap** (below) | In progress |
+| 1.1 | **New score fonts and marks that snap** (below) | Done, version 1.1.0 |
 | 1.2 | **Missing signs and text in the score** (below) | In progress |
 | 1.3 | **Better sounds:** your own SoundFonts, and a free orchestra to download (below) | |
 | 1.4 | **Faster writing:** MIDI keyboard, editing several places at once, templates, tabs that you can drag, and small wishes (below) | |
