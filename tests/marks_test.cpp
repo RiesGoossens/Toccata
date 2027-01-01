@@ -49,12 +49,12 @@ TEST_CASE("Markings have the same height on every line of music")
     REQUIRE(l.systems.size() > 2);
     REQUIRE(heights(l, MarkRef::Dynamic).size() == 8);
     for (double y : heights(l, MarkRef::Dynamic))
-        CHECK(y == Catch::Approx(8));
+        CHECK(y == Catch::Approx(7.5));
     REQUIRE(heights(l, MarkRef::Chord).size() == 3);
     for (double y : heights(l, MarkRef::Chord))
-        CHECK(y == Catch::Approx(-2.6));
+        CHECK(y == Catch::Approx(-3.1));
     for (double y : heights(l, MarkRef::Hairpin))
-        CHECK(y == Catch::Approx(7.4));
+        CHECK(y == Catch::Approx(6.9));
 }
 
 TEST_CASE("A tempo goes over an ending only where they meet")
@@ -80,7 +80,7 @@ TEST_CASE("Only a note in the way moves the markings of its line out, all togeth
     };
     // Low, but not where a dynamic is.
     for (double y : heights(layoutScore(low({0, {1, 2}}), 200), MarkRef::Dynamic))
-        CHECK(y == Catch::Approx(8));
+        CHECK(y == Catch::Approx(7.5));
     const std::vector<double> out = heights(layoutScore(low({1, 0}), 200), MarkRef::Dynamic);
     REQUIRE(out.size() == 2);
     CHECK(out[0] > 8.5);
@@ -93,12 +93,12 @@ TEST_CASE("Lyrics stay at one height, under the dynamics if a staff has those")
     s.keys("I 5 C C C C C C C C Esc Ctrl+Home");
     s.editor.doc.score = withLyrics(s.editor.score(), 0, 0, {0, 0}, {"la", "la", "la", "la", "la", "la", "la", "la"}).score;
     const double alone = heights(layoutScore(s.editor.score(), 200), MarkRef::Lyric).front();
-    CHECK(alone == Catch::Approx(7.9));
+    CHECK(alone == Catch::Approx(7.4));
     s.keys("; 6");
     const Layout l = layoutScore(s.editor.score(), 200);
     REQUIRE(heights(l, MarkRef::Lyric).size() == 8);
     for (double y : heights(l, MarkRef::Lyric))
-        CHECK(y == Catch::Approx(10.6));
+        CHECK(y == Catch::Approx(10.1));
 }
 
 TEST_CASE("A chosen marking moves with the arrows, and goes back")

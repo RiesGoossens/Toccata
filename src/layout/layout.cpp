@@ -76,10 +76,10 @@ constexpr double rehearsalSize = 2.6;
 constexpr double endingSize = 1.9;
 // The standard heights of markings, counted from the nearest staff line to their baseline. They are the
 // same in the whole score. Only where notes are in the way, all of a kind on that line of music move out.
-constexpr double dynamicsHeight = 4;
-constexpr double lyricsHeight = 3.9;
-constexpr double chordsHeight = 2.6;
-constexpr double tempoHeight = 3;
+constexpr double dynamicsHeight = 3.5;
+constexpr double lyricsHeight = 3.4;
+constexpr double chordsHeight = 3.1;
+constexpr double tempoHeight = 3.5;
 constexpr double lyricsUnderDynamics = 2.6; // from line to line
 constexpr double lyricsUnderLyrics = 2.5;
 constexpr double tempoOverChords = 2.6;

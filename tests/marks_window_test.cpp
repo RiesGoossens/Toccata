@@ -89,3 +89,25 @@ TEST_CASE("Markings are dragged with the mouse and snap", "[marks]")
     app.keys.press(Qt::Key_Delete);
     CHECK_FALSE(markExists(editor.score(), moved));
 }
+
+TEST_CASE("Each kind of marking at its standard height", "[marks]")
+{
+    QTemporaryDir folder;
+    App app(folder);
+    app.keys.type("i5cdcb6cd5cbcd7c");
+    app.keys.press(Qt::Key_Escape);
+    app.keys.press(Qt::Key_Home, Qt::ControlModifier);
+    app.keys.type(";4;c");
+    app.keys.press(Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+    app.answer("Am . G . | F . C . | Am . G . | C");
+    app.keys.press(Qt::Key_L, Qt::ControlModifier);
+    app.answer("Mu-sic for the eve-ning light and day");
+    app.keys.press(Qt::Key_Right, Qt::ControlModifier);
+    app.keys.type(";6");
+    app.keys.press(Qt::Key_Right, Qt::ControlModifier);
+    app.keys.type(";r");
+    save(app.window.window(), "42-standard-heights.png");
+    const Layout& l = Mouse{app}.view->layout();
+    for (MarkRef::Kind kind : {MarkRef::Dynamic, MarkRef::Hairpin, MarkRef::Chord, MarkRef::Lyric, MarkRef::Tempo, MarkRef::Rehearsal})
+        CHECK(std::ranges::any_of(l.marks, [&](const PlacedMark& m) { return m.ref.kind == kind; }));
+}
