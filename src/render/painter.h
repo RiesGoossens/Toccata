@@ -7,8 +7,8 @@
 
 namespace toccata {
 
-// Loads the bundled music font. Call once, after QGuiApplication exists.
-void loadMusicFont();
+// Loads the bundled fonts for the music and the text of a score. Call after QGuiApplication exists.
+void loadScoreFonts();
 
 struct PaintColors {
     QColor ink = Qt::black;

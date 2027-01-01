@@ -64,6 +64,9 @@ public:
     const Command* find(std::string_view id) const;
     const std::vector<Command>& all() const { return m_commands; }
     Result execute(Editor& editor, std::string_view id, const Args& args = {}) const;
+    // While a marking is chosen, keys that move or delete a note do that to the marking. This is the
+    // command that takes the place of another then, or nullptr.
+    const Command* forMark(const Editor& editor, std::string_view id, Args& args) const;
 
     CommandRegistry(const CommandRegistry&) = delete; // commands refer to it
     CommandRegistry& operator=(const CommandRegistry&) = delete;
@@ -76,6 +79,9 @@ private:
 
 // What the text box starts with for a question, so that lyrics and the like can be corrected.
 std::string promptStart(const Editor& editor, PromptKind kind);
+
+// Which marking, as arguments for "mark.select" and "mark.place".
+Args markArgs(const MarkRef& mark);
 
 // The staves that the current music can be sent to and whose name matches `filter`, best first.
 // The source staff is left out, so "vio" finds the viola when sending from the violin.

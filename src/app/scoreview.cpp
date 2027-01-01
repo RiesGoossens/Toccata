@@ -106,6 +106,7 @@ void ScoreView::updateLayout()
     const PrintScreen::Format format = m_controller->paper().scoreFormat();
     if (m_laidOut && m_laidOut->isSameVersion(score) && m_format == format)
         return;
+    m_held.reset(); // the score changed under it
     m_book = m_controller->paper().scoreBook(score);
     m_laidOut = score;
     m_format = format;
@@ -244,6 +245,7 @@ void ScoreView::paint(QPainter* painter)
         painter->translate(0, -page * layout().pageHeight);
         paintSelection(*painter, page);
         paintCursor(*painter, page);
+        paintMark(*painter, page);
         painter->restore();
         paintPage(*painter, layout(), page, {m_ink, {m_voice2Color, m_voice3Color, m_voice4Color, m_warningColor}});
         painter->translate(0, -page * layout().pageHeight);
@@ -278,7 +280,7 @@ void ScoreView::paintCursor(QPainter& painter, int page) const
 {
     const Editor& editor = m_controller->editor();
     const Moment at = editor.doc.cursor;
-    if (layout().systems.empty())
+    if (layout().systems.empty() || editor.doc.mark)
         return;
     // Nothing is there yet at the end of the score, or in a voice that is about to start.
     const bool atEnd = at.bar >= editor.score().barCount();
@@ -305,8 +307,41 @@ void ScoreView::paintCursor(QPainter& painter, int page) const
     }
 }
 
+// A frame around the chosen marking, and while it is dragged, a line at its standard height.
+void ScoreView::paintMark(QPainter& painter, int page) const
+{
+    const auto& chosen = m_held ? std::optional(m_held->shown) : m_controller->editor().doc.mark;
+    if (!chosen)
+        return;
+    for (const PlacedMark& mark : layout().marks) {
+        if (mark.ref != *chosen)
+            continue;
+        const System& system = layout().systems[size_t(mark.system)];
+        if (pageAt(system.top) != page)
+            continue;
+        if (m_held && m_dragging) {
+            const bool snapped = std::abs(mark.y - mark.standard) < 0.01;
+            painter.setPen(QPen(m_editColor, snapped ? 0.12 : 0.08, snapped ? Qt::SolidLine : Qt::DashLine));
+            const double left = mark.ref.kind == MarkRef::Sign ? mark.left - 3 : layout().barStart[size_t(system.firstBar)];
+            const double right = mark.ref.kind == MarkRef::Sign ? mark.right + 3 : layout().barEnd[size_t(system.lastBar)];
+            painter.drawLine(QPointF(left, mark.standard), QPointF(right, mark.standard));
+        }
+        QColor fill = m_editColor;
+        fill.setAlpha(45);
+        painter.setPen(QPen(m_editColor, 0.12));
+        painter.setBrush(fill);
+        painter.drawRoundedRect(QRectF(QPointF(mark.left - 0.4, mark.top - 0.3), QPointF(mark.right + 0.4, mark.bottom + 0.3)), 0.4, 0.4);
+    }
+}
+
 void ScoreView::keyPressEvent(QKeyEvent* event)
 {
+    if (m_held && m_dragging) {
+        event->accept();
+        if (event->key() == Qt::Key_Escape) // it stays where it was
+            endDrag();
+        return;
+    }
     // Typing hides the note under the mouse pointer.
     if (m_pointer) {
         m_pointer.reset();
@@ -363,7 +398,19 @@ void ScoreView::mousePressEvent(QMouseEvent* event)
     m_pressed = event->position();
     m_dragging = false;
     if (!m_controller->writing()) {
-        placeCursor(m_pressed, event->modifiers().testFlag(Qt::ShiftModifier));
+        const bool extend = event->modifiers().testFlag(Qt::ShiftModifier);
+        const auto place = toLayout(m_pressed);
+        const PlacedMark* found = place && !extend ? layout().markAt(*place) : nullptr;
+        if (!found) {
+            placeCursor(m_pressed, extend);
+            return;
+        }
+        const PlacedMark mark = *found;
+        const QPointF scroll = m_scroll;
+        m_controller->perform("mark.select", markArgs(mark.ref));
+        m_pressed -= m_scroll - scroll; // choosing it can scroll the score
+        m_held = Held{mark, m_book, {mark.ref.at, 0}, mark.ref};
+        m_held->landing.lift = liftOf(m_controller->editor().score(), mark.ref);
         return;
     }
     const auto hit = hitAt(m_pressed);
@@ -385,8 +432,64 @@ void ScoreView::mouseMoveEvent(QMouseEvent* event)
     // A click can scroll the score, so a small movement must not count as a drag to somewhere else.
     if ((event->position() - m_pressed).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())
         m_dragging = true;
-    if (m_dragging)
+    if (m_dragging && m_held)
+        dragMark(event->position());
+    else if (m_dragging)
         placeCursor(event->position(), true);
+}
+
+void ScoreView::dragMark(QPointF position)
+{
+    const Layout& pages = m_held->book.layout;
+    const Score& score = m_controller->editor().score();
+    // On the desk between the pages it stays where it was last.
+    const auto from = toLayout(m_pressed);
+    const auto to = toLayout(position);
+    if (!from || !to)
+        return;
+    const Layout::Landing landing = pages.landing(score, m_held->mark, *from, *to);
+    if (landing.to == m_held->landing.to && landing.lift == m_held->landing.lift)
+        return;
+    m_held->landing = landing;
+    m_held->shown = m_held->mark.ref;
+    m_held->shown.at = landing.to;
+    const Score moved = withLift(withMarkMoved(score, m_held->mark.ref, landing.to), m_held->shown, landing.lift);
+    m_controller->showDrag(QString::fromStdString(describeMark(moved, m_held->shown) + ", " + describeLift(landing.lift) + ", "
+                                                  + moved.barName(landing.to.bar)));
+    m_book = m_controller->paper().scoreBook(moved);
+    update();
+}
+
+void ScoreView::endDrag()
+{
+    if (!m_held)
+        return;
+    m_book = m_held->book;
+    m_held.reset();
+    m_controller->showDrag({});
+    m_dragging = false;
+    update();
+}
+
+void ScoreView::mouseReleaseEvent(QMouseEvent*)
+{
+    if (!m_held)
+        return;
+    const MarkRef mark = m_held->mark.ref;
+    const Layout::Landing landing = m_held->landing;
+    endDrag();
+    if (landing.to == mark.at && landing.lift == liftOf(m_controller->editor().score(), mark))
+        return;
+    Args args = markArgs(mark);
+    args.set("toBar", std::to_string(landing.to.bar));
+    args.set("toOffset", std::to_string(landing.to.offset.num()) + "/" + std::to_string(landing.to.offset.den()));
+    args.set("lift", std::to_string(landing.lift));
+    m_controller->perform("mark.place", args);
+}
+
+void ScoreView::mouseUngrabEvent()
+{
+    endDrag();
 }
 
 void ScoreView::hoverMoveEvent(QHoverEvent* event)

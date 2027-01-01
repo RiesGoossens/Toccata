@@ -50,6 +50,7 @@ Controller::Controller(AppOptions options, QObject* parent)
     , m_keys(*this, m_options.dataFolder)
     , m_print(*this, m_options.dataFolder, m_options.printToFile)
 {
+    connect(this, &Controller::changed, this, &Controller::positionTextChanged);
     m_input.setKeymap(m_keys.settings().keys());
     connect(&m_keys, &KeyScreen::changed, this, [this] { m_input.setKeymap(m_keys.settings().keys()); });
     connect(&m_view, &Appearance::changed, this, &Controller::changed);
@@ -316,6 +317,14 @@ void Controller::timerEvent(QTimerEvent*)
     m_timer = 0;
     m_player.stop(); // the music ended by itself; let go of the sound device
     Q_EMIT changed();
+}
+
+void Controller::showDrag(const QString& text)
+{
+    if (m_dragged == text)
+        return;
+    m_dragged = text;
+    Q_EMIT positionTextChanged();
 }
 
 void Controller::notify(const QString& message, bool isError)

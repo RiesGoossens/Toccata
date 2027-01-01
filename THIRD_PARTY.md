@@ -9,7 +9,8 @@
 | [JSON for Modern C++](https://github.com/nlohmann/json) | MIT, © Niels Lohmann | Compiled in |
 | [pugixml](https://pugixml.org) | MIT, © Arseny Kapoulkine | Reads and writes XML |
 | [zlib](https://zlib.net) | zlib licence, © Jean-loup Gailly and Mark Adler | Opens compressed MusicXML |
-| [Bravura](https://github.com/steinbergmedia/bravura) | SIL OFL 1.1 | `resources/fonts` |
+| [Leland](https://github.com/MuseScoreFonts/Leland) 0.80 | SIL OFL 1.1, © MuseScore BVBA | The notes and signs, in `resources/fonts` |
+| [Edwin](https://github.com/MuseScoreFonts/Edwin) | SIL OFL 1.1, © MuseScore BVBA | The text in the score, in `resources/fonts` |
 | [Lucide](https://lucide.dev) 1.97.0 | ISC, partly MIT | The icons of the toolbars, in `src/app/iconpaths.h`. Made with `tools/make_icons.py`; licence in `third_party/lucide`. |
 | Instrument sounds from MuseScore_General_Full 0.2.1 | MIT | `resources/sounds`, except the piano. Cut down from the Debian/Ubuntu package with `tools/subset_soundfont.py`; the sounds themselves are unchanged. |
 | Piano sound from FluidR3Mono_GM 2.315 | MIT | `resources/sounds/gm0.sf3`. Cut down in the same way. |

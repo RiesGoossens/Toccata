@@ -168,6 +168,10 @@ void InputEngine::pressAfterAction(const std::string& key)
 
 void InputEngine::start(const Command& command, const Args& args, const std::string& keys)
 {
+    if (Args changed = args; const Command* other = m_commands.forMark(m_editor, command.id, changed)) {
+        execute(*other, changed);
+        return;
+    }
     if (command.unavailable) {
         if (const std::string reason = command.unavailable(m_editor); !reason.empty()) {
             say(reason, true);

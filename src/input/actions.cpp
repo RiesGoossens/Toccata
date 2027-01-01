@@ -69,6 +69,13 @@ std::vector<Action> makeActions()
     add("edit", "music.send", {}, "Send to another instrument", "Send", "copy arrange staff");
     add("edit", "music.transpose", {}, "Transpose by an interval or to a key", "Transpose", "octave signature");
     add("edit", "cursor.goto", {}, "Go to a bar, instrument or rehearsal mark", "Go to", "measure staff jump find");
+    add("edit", "mark.next", {{"by", "1"}}, "Choose a marking, or the next one", "Marking", "select move dynamics lyrics chord symbols tempo snap");
+    add("edit", "mark.next", {{"by", "-1"}}, "Choose the marking before", "", "select previous markings");
+    add("edit", "mark.nudge", {{"by", "1"}}, "Move the marking up", "", "higher height markings");
+    add("edit", "mark.nudge", {{"by", "-1"}}, "Move the marking down", "", "lower height markings");
+    add("edit", "mark.shift", {{"by", "-1"}}, "Move the marking to the previous note", "", "left back markings");
+    add("edit", "mark.shift", {{"by", "1"}}, "Move the marking to the next note", "", "right forward markings");
+    add("edit", "mark.remove", {}, "Remove the marking", "", "delete chosen markings");
     add("edit", "cursor.note", {{"by", "-1"}}, "Previous note", "Note", "left back");
     add("edit", "cursor.note", {{"by", "1"}}, "Next note", "Note", "right forward");
     add("edit", "cursor.bar", {{"by", "-1"}}, "Previous bar", "Bar", "measure left back");
@@ -126,6 +133,7 @@ std::vector<Action> makeActions()
     add("any", "grace.slash", {}, "Slash through grace notes on or off", "Slash", "acciaccatura appoggiatura short long");
     add("any", "mark.slur", {}, "Slur over the selection, or to the next note", "Slur", "legato phrase markings");
     add("any", "rehearsal.toggle", {}, "Rehearsal mark on or off", "Rehearsal mark", "letter section markings");
+    add("any", "mark.reset", {}, "Put markings back at their standard height", "Put back", "snap reset default position markings");
     add("any", "mark.clear", {}, "Remove dynamics, slurs, articulations and ornaments", "Remove", "clear delete markings");
     add("any", "lyrics.set", {}, "Lyrics", "Lyrics", "words text syllables sing");
     add("any", "chords.set", {}, "Chord symbols", "", "harmony changes Am7");

@@ -1,6 +1,7 @@
 #pragma once
 #include "model/edit.h"
 #include "model/instruments.h"
+#include "model/marks.h"
 #include "model/notation.h"
 
 #include <array>
@@ -25,7 +26,7 @@ public:
         const Moment at = place();
         const Fraction length = lengths();
         const Moment end = advance(score, at, length);
-        switch (pick(29)) {
+        switch (pick(32)) {
         case 0: {
             const Range range = wholeTriplets(score, {staff, at, end, pick(3 - staff), only});
             const int to = pick(3);
@@ -126,6 +127,23 @@ public:
             info.endings = unsigned(pick(2) ? pick(8) : 0);
             info.signs = unsigned(pick(3) ? 0 : pick(16));
             info.jump = Jump(pick(3) ? 0 : pick(7));
+            break;
+        }
+        case 22:
+        case 23:
+        case 24: {
+            // A marking goes up or down, to another note, or away.
+            const std::vector<MarkRef> all = marksIn(score, {staff, {0, 0}, {score.barCount(), 0}});
+            if (all.empty())
+                break;
+            const MarkRef mark = all[size_t(pick(int(all.size())))];
+            if (const int what = pick(6); what < 3)
+                score = withLift(score, mark, pick(2 * mostLift + 1) - mostLift);
+            else if (what < 5) {
+                if (const auto to = nextPlace(score, mark, mark.voice, pick(2)))
+                    score = withMarkMoved(score, mark, *to);
+            } else
+                score = withoutMark(score, mark);
             break;
         }
         default: {

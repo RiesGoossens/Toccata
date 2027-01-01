@@ -97,6 +97,7 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 |---|---|
 | `H` / `L`, `B` / `W`, `J` / `K` | Move by note, bar, staff |
 | `G` | Go to a bar, an instrument or a rehearsal mark |
+| `M` | Choose a marking to move it; again for the next one |
 | `Ctrl+3` | Make a triplet, or undo it |
 | `V` | Select: every movement extends the selection until `Esc` |
 | `Y`, `P`, `D` | Copy, paste, delete |
@@ -119,7 +120,15 @@ selection they act at once.
 | `W` `P` `O` `N` `I` | Trill, short trill, mordent, turn, inverted turn |
 | `G` / `H` | Grace notes before the note / with a slash or without |
 | `R` | Rehearsal mark |
+| `B` | Put markings back at their standard height |
 | `X` | Remove dynamics, slurs and articulations |
+
+**Moving a marking:** click it, or press `M`. `←` and `→` move it from note to note, `↑` and `↓` half a space up or down,
+`Delete` removes it and `Esc` lets go. With the mouse, drag it. Near a note and near its standard height it snaps. Every kind
+has one standard height in the whole score, and moves out only on a line where notes are in the way. `;` `B` puts the chosen
+marking back, or everything in the selection.
+
+![A dynamic is dragged below its standard height, which a dashed line shows](docs/moving-a-marking.png)
 
 **Repeats, clefs and the pickup bar** go on the selected bars, or else on the current one. A clef starts at the current note.
 

@@ -45,7 +45,7 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QString pendingTitle READ pendingTitle NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY changed)
-    Q_PROPERTY(QString positionText READ positionText NOTIFY changed)
+    Q_PROPERTY(QString positionText READ positionText NOTIFY positionTextChanged)
     Q_PROPERTY(QVariantList hints READ hints NOTIFY changed)
     Q_PROPERTY(bool asking READ asking NOTIFY changed)
     Q_PROPERTY(bool askingForChoice READ askingForChoice NOTIFY changed)
@@ -116,7 +116,9 @@ public:
     QString pendingTitle() const { return QString::fromStdString(m_input.pendingTitle()); }
     QString message() const;
     bool messageIsError() const { return m_notice.isEmpty() ? m_input.messageIsError() : m_noticeIsError; }
-    QString positionText() const { return QString::fromStdString(m_editor.describePosition()); }
+    QString positionText() const { return m_dragged.isEmpty() ? QString::fromStdString(m_editor.describePosition()) : m_dragged; }
+    // What to say instead of the place while a marking is dragged; empty when it is not.
+    void showDrag(const QString& text);
     QVariantList hints() const;
     bool asking() const { return m_input.prompt() != PromptKind::None; }
     // The answer is one of choices().
@@ -230,6 +232,7 @@ public:
 
 Q_SIGNALS:
     void changed();
+    void positionTextChanged();
     void startItemsChanged();
     void newsChanged();
     void folderWanted(const QUrl& suggestion);
@@ -330,6 +333,7 @@ private:
     InputEngine m_input;
     Appearance m_view;
     QString m_notice;
+    QString m_dragged;
     bool m_noticeIsError = false;
     KeyScreen m_keys;
     PrintScreen m_print;

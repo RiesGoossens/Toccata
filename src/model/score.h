@@ -3,6 +3,7 @@
 #include "model/pitch.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -70,7 +71,22 @@ struct Event {
     // One syllable. "glo-" goes on in the next one; "_" holds the last one for this note too.
     std::string lyric = {};
     std::vector<Grace> graces = {}; // before it, in order
+    // How far markings are above their standard height, in steps of half a staff space.
+    int lyricLift = 0;
+    std::map<unsigned, int> lifts = {}; // by Articulation; those at their standard height are left out
 
+    int liftOf(unsigned articulation) const
+    {
+        const auto found = lifts.find(articulation);
+        return found == lifts.end() ? 0 : found->second;
+    }
+    void setLift(unsigned articulation, int lift)
+    {
+        if (lift)
+            lifts[articulation] = lift;
+        else
+            lifts.erase(articulation);
+    }
     bool isRest() const { return notes.empty(); }
     Fraction length() const { return triplet ? duration.length() * Fraction(2, 3) : duration.length(); }
 };
@@ -87,6 +103,7 @@ struct Mark {
     Fraction at;
     std::string text = {}; // "Bbm7", "mf"
     Fraction length = 0;   // of a crescendo or diminuendo, which can go past the barline
+    int lift = 0;          // above its standard height, in steps of half a staff space
 
     bool isHairpin() const { return kind == Crescendo || kind == Diminuendo; }
     friend bool operator==(const Mark&, const Mark&) = default;
@@ -110,6 +127,7 @@ struct Bar {
 };
 
 constexpr int maxVoices = 4;
+constexpr int mostLift = 40; // how far a marking can go from its standard height
 
 // Signs that send the player somewhere else. Segno and Coda stand at the start of a bar, the others at its end.
 enum Sign : unsigned { Segno = 1, Coda = 2, ToCoda = 4, Fine = 8 };
@@ -130,6 +148,8 @@ struct BarInfo {
     unsigned endings = 0;       // bit 0 for the first ending. Bars next to each other with the same ones share a bracket.
     unsigned signs = 0;         // Sign
     Jump jump = Jump::None;     // after this bar
+    int tempoLift = 0;          // above the standard height, in steps of half a staff space
+    int rehearsalLift = 0;
 
     Fraction length() const { return shorter > Fraction(0) ? shorter : fullLength(); }
     Fraction fullLength() const { return {beats, beatUnit}; }

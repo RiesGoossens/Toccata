@@ -1,10 +1,11 @@
 #include "render/painter.h"
 
 #include <QFontDatabase>
+#include <QHash>
 #include <QFontMetricsF>
-#include <QGuiApplication>
 #include <QPainterPath>
 #include <QRawFont>
+#include <cmath>
 #include <limits>
 
 namespace toccata {
@@ -42,10 +43,15 @@ void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
 
 } // namespace
 
-void loadMusicFont()
+void loadScoreFonts()
 {
-    if (!musicFont().isValid())
-        musicFont() = QRawFont(QStringLiteral(":/resources/fonts/Bravura.otf"), 1000, QFont::PreferNoHinting);
+    if (!musicFont().isValid()) {
+        musicFont() = QRawFont(QStringLiteral(":/resources/fonts/Leland.otf"), 1000, QFont::PreferNoHinting);
+        for (const char* style : {"Roman", "Bold"}) {
+            if (QFontDatabase::addApplicationFont(QStringLiteral(":/resources/fonts/Edwin-%1.otf").arg(QLatin1String(style))) < 0)
+                qFatal("The text font could not be loaded.");
+        }
+    }
     if (!musicFont().isValid())
         qFatal("The music font could not be loaded.");
 }
@@ -118,8 +124,9 @@ void paintBetween(QPainter& painter, const Layout& layout, const PaintColors& co
             continue;
         // Text engines want sizes of several pixels, so draw large and scale down.
         constexpr double zoom = 20;
-        QFont font = QGuiApplication::font();
-        font.setPixelSize(int(l.size * zoom));
+        QFont font(QStringLiteral("Edwin"));
+        font.setPixelSize(int(std::lround(l.size * zoom)));
+        font.setBold(l.bold);
         painter.save();
         painter.scale(1 / zoom, 1 / zoom);
         painter.setFont(font);
