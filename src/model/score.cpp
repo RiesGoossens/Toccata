@@ -30,6 +30,13 @@ std::optional<Duration> Duration::fromLength(Fraction length)
     return std::nullopt;
 }
 
+int octavesOf(const std::string& ottava)
+{
+    static const std::map<std::string, int> octaves = {{"8va", 1}, {"8vb", -1}, {"15ma", 2}, {"15mb", -2}};
+    const auto found = octaves.find(ottava);
+    return found == octaves.end() ? 0 : found->second;
+}
+
 int middleLine(Clef clef)
 {
     switch (clef) {
@@ -272,7 +279,25 @@ int Score::middleLineWith(int staff, Clef clef) const
     return middleLine(clef) + octave(staves[staff]->instrument.clef) - octave(clef);
 }
 
-int Score::middleLineAt(int staff, const Moment& at) const { return middleLineWith(staff, clefAt(staff, at)); }
+int Score::octavesAt(int staff, const Moment& at) const
+{
+    Fraction back = at.offset; // from the start of the bar to the moment
+    for (int bar = std::min(at.bar, barCount() - 1); bar >= 0; --bar) {
+        const std::vector<Mark>& marks = this->bar(staff, bar).marks;
+        for (size_t i = marks.size(); i-- > 0;) {
+            if (marks[i].kind == Mark::Ottava && marks[i].at <= back && back < marks[i].at + marks[i].length)
+                return octavesOf(marks[i].text);
+        }
+        if (bar > 0)
+            back += barInfo[bar - 1].length();
+    }
+    return 0;
+}
+
+int Score::middleLineAt(int staff, const Moment& at) const
+{
+    return middleLineWith(staff, clefAt(staff, at)) + 7 * octavesAt(staff, at);
+}
 
 std::string Score::staffName(int staff) const
 {
@@ -404,7 +429,7 @@ std::string describeStaff(const Score& score, int staff, int voice)
                 out += " ";
             first = false;
             if (event.triplet && event.triplet != triplet)
-                out += "{";
+                out += event.tupletNotes == 3 ? "{" : "{" + std::to_string(event.tupletNotes) + ":";
             triplet = event.triplet;
             if (!event.graces.empty()) {
                 out += "<";

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <optional>
 
 namespace toccata {
 
@@ -159,14 +160,66 @@ std::vector<std::pair<int, double>> figureOf(unsigned articulations, double leng
     return {};
 }
 
-// The key that sounds some steps from a note, with the accidentals that hold there.
-int keyBeside(const Score& score, int staff, Moment at, const Pitch& pitch, int steps)
+// The key that sounds some steps from a note, with the accidental of the ornament or else those that hold there.
+int keyBeside(const Score& score, int staff, Moment at, const Pitch& pitch, int steps, std::optional<int> alter)
 {
     if (steps == 0)
         return pitch.midi();
     const int position = score.written(staff, at.bar, pitch).diatonic() + steps;
-    const int key = score.sounding(staff, at.bar, Pitch::fromDiatonic(position, alterInForce(score, staff, at, position))).midi();
+    const int key = score.sounding(staff, at.bar, Pitch::fromDiatonic(position, alter ? *alter : alterInForce(score, staff, at, position))).midi();
     return std::clamp(key, 0, 127);
+}
+
+// How often a tremolo plays the note: once for each note as short as its strokes and flags say.
+int timesPlayed(const Event& event)
+{
+    const int strokes = event.articulations & Tremolo1 ? 1 : event.articulations & Tremolo2 ? 2 : event.articulations & Tremolo3 ? 3 : 0;
+    if (strokes == 0)
+        return 1;
+    const int flags = std::max(0, int(event.duration.value) - int(NoteValue::Quarter));
+    return std::max(1, int(std::lround(event.duration.length().toDouble() * (4 << (strokes + flags)))));
+}
+
+// Lets the notes of an instrument sound on until the pedal comes up, or until the same key again.
+void addPedal(Sequence& out, const Score& score, int first, int last)
+{
+    std::vector<std::pair<double, double>> down;
+    for (size_t place = 0; place < out.order.size(); ++place) {
+        const double second = (out.barStart[place + 1] - out.barStart[place]) / out.barLength[place].toDouble();
+        const Moment barAt{out.order[place], 0};
+        const Moment barEnd{out.order[place] + 1, 0};
+        for (int staff = first; staff <= last; ++staff) {
+            for (int bar = 0; bar <= barAt.bar; ++bar) {
+                for (const Mark& mark : score.bar(staff, bar).marks) {
+                    const Moment from = std::max(Moment{bar, mark.at}, barAt);
+                    const Moment to = mark.kind == Mark::Pedal ? std::min(advance(score, {bar, mark.at}, mark.length), barEnd) : from;
+                    if (from >= to)
+                        continue;
+                    const double start = out.barStart[place] + second * from.offset.toDouble();
+                    const double end = to == barEnd ? out.barStart[place + 1] : out.barStart[place] + second * to.offset.toDouble();
+                    // One that goes on over the barline stays down, unless a repeat comes in between.
+                    const bool goesOn = Moment{bar, mark.at} < barAt && !down.empty() && std::abs(down.back().second - start) < 1e-6;
+                    if (goesOn)
+                        down.back().second = end;
+                    else
+                        down.emplace_back(start, end);
+                }
+            }
+        }
+    }
+    if (down.empty())
+        return;
+    std::map<int, double> nextOf; // key -> when it is played again
+    for (auto note = out.notes.rbegin(); note != out.notes.rend(); ++note) {
+        if (note->staff < first || note->staff > last)
+            continue;
+        const auto next = nextOf.find(note->key);
+        for (const auto& [start, end] : down) {
+            if (note->start < end - 1e-6 && note->end > start && note->end < end)
+                note->end = std::max(note->end, next == nextOf.end() ? end : std::min(end, next->second));
+        }
+        nextOf[note->key] = note->start;
+    }
 }
 
 } // namespace
@@ -217,7 +270,7 @@ Sequence makeSequence(const Score& score, Moment from)
                     double start = out.barStart[place] + second * at.offset.toDouble();
                     const double full = out.barStart[place] + second * t.toDouble();
                     float loudness = dynamics.at(written.timeAt(at));
-                    if (event.articulations & (Accent | Marcato))
+                    if (event.articulations & (Accent | Marcato | SnapPizzicato))
                         loudness = std::min(1.0f, loudness * 1.25f);
                     const std::vector<double> small = graceTimes(event, full - start);
                     for (size_t i = 0; i < small.size(); ++i) {
@@ -225,16 +278,25 @@ Sequence makeSequence(const Score& score, Moment from)
                             out.notes.push_back({start, start + small[i], staff, voice, note.pitch().midi(), loudness, true});
                         start += small[i];
                     }
+                    const int times = timesPlayed(event);
+                    const double apart = event.articulations & arpeggios ? std::min(0.05, (full - start) / 2 / double(event.notes.size())) : 0;
                     for (const Note& note : event.notes) {
                         const int key = note.pitch().midi();
                         auto tied = held.find(key);
+                        const size_t fromBottom = size_t(&note - event.notes.data());
                         double begin = start;
+                        if (tied == held.end())
+                            begin += apart * double(event.articulations & ArpeggioDown ? event.notes.size() - 1 - fromBottom : fromBottom);
                         if (&note == &event.notes.back()) {
                             for (const auto& [steps, length] : figureOf(event.articulations, full - start)) {
-                                out.notes.push_back({begin, begin + length, staff, voice, keyBeside(score, staff, at, note.pitch(), steps), loudness, true});
+                                out.notes.push_back({begin, begin + length, staff, voice, keyBeside(score, staff, at, note.pitch(), steps, steps > 0 ? event.ornamentAbove : event.ornamentBelow), loudness, true});
                                 begin += length;
                                 tied = held.end(); // it starts anew
                             }
+                        }
+                        for (const double each = (full - begin) / times; times > 1 && full - begin > 1.5 * each; begin += each) {
+                            out.notes.push_back({begin, begin + each, staff, voice, key, loudness, true});
+                            tied = held.end();
                         }
                         Held now{out.notes.size(), event.articulations};
                         if (tied != held.end()) {
@@ -245,11 +307,28 @@ Sequence makeSequence(const Score& score, Moment from)
                         }
                         // Short notes stop early, counted over everything that is tied together.
                         PlayedNote& played = out.notes[now.note];
-                        const double part = note.tiedToNext ? 1 : now.articulations & Staccato ? 0.5 : now.articulations & Marcato ? 0.75 : 1;
+                        const double part = note.tiedToNext ? 1 : now.articulations & (Staccato | SnapPizzicato) ? 0.5 : now.articulations & Marcato ? 0.75 : 1;
                         played.end = played.start + (full - played.start) * part;
+                        if (const double length = full - played.start; event.articulations & breaths && !note.tiedToNext)
+                            played.end = std::min(played.end, full - (event.articulations & Caesura ? std::min(0.4, length / 2) : std::min(0.15, length / 4)));
                         if (note.tiedToNext)
                             stillHeld[key] = now;
                         out.length = std::max(out.length, full);
+                    }
+                    if (event.articulations & Glissando && !event.isRest() && stillHeld.empty()) {
+                        // The keys between this note and the next, at the end of this one.
+                        const auto next = nextMoment(score, staff, voice, at);
+                        const Event* to = next ? eventAt(score, staff, voice, *next) : nullptr;
+                        PlayedNote& last = out.notes.back();
+                        const int steps = to && !to->isRest() ? to->notes.back().pitch().midi() - last.key : 0;
+                        const int count = std::abs(steps) - 1;
+                        if (count > 0) {
+                            const PlayedNote here = last;
+                            const double each = std::min(0.05, (full - here.start) / 2 / count);
+                            last.end = full - each * count;
+                            for (int i = 0; i < count; ++i)
+                                out.notes.push_back({full - each * (count - i), full - each * (count - i - 1), staff, voice, here.key + (i + 1) * (steps > 0 ? 1 : -1), here.loudness, true});
+                        }
                     }
                     held = std::move(stillHeld);
                 }
@@ -257,6 +336,8 @@ Sequence makeSequence(const Score& score, Moment from)
         }
     }
     std::ranges::stable_sort(out.notes, {}, &PlayedNote::start);
+    for (int staff = 0; staff < score.staffCount(); staff = stavesOfPart(score, staff).second + 1)
+        addPedal(out, score, staff, stavesOfPart(score, staff).second);
     return out;
 }
 

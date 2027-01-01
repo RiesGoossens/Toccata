@@ -46,6 +46,7 @@ std::vector<Action> makeActions()
     add("write", "note.rest", {}, "Write a rest", "Rest", "enter silence");
     add("write", "input.dot", {}, "Dot the next note", "Dot", "dotted");
     add("write", "input.triplet", {}, "Triplets on or off for the next notes", "Triplet", "tuplet three");
+    add("write", "input.triplet", {{"notes", "5"}}, "Quintuplets on or off for the next notes", "Quintuplet", "tuplet five 5 in the time of 4");
     add("write", "note.slur", {}, "Start or end a slur", "Slur", "legato phrase");
     add("write", "note.enterTied", {}, "Same note again, tied", "Tie");
     for (const Value& a : accidentals)
@@ -86,6 +87,7 @@ std::vector<Action> makeActions()
         add("edit", "note.duration", {{"value", v.id}}, std::string("Change to ") + (v.title[0] == '8' ? "an " : "a ") + lower(v.title), v.hint, v.words + std::string(" length duration"));
     add("edit", "note.dot", {}, "Dot or undot the note", "Dot", "dotted");
     add("edit", "note.triplet", {}, "Make a triplet, or undo it", "Triplet", "tuplet three");
+    add("edit", "note.triplet", {{"notes", "5"}}, "Quintuplet, or back to one note", "Quintuplet", "tuplet five 5 in the time of 4");
     add("edit", "note.tie", {}, "Tie to the next note", "Tie");
     for (const Value& a : accidentals)
         add("edit", "note.accidental", {{"alter", a.id}}, std::string("Make the note ") + char(a.title[0] + 32) + (a.title + 1), "", a.words);
@@ -129,13 +131,35 @@ std::vector<Action> makeActions()
     for (const Value& v : {Value{"trill", "Trill", "Trill", ""}, {"turn", "Turn", "Turn", "gruppetto"}, {"invertedTurn", "Inverted turn", "Inverted turn", "gruppetto"},
                            {"mordent", "Mordent", "Mordent", "lower"}, {"shortTrill", "Short trill", "Short trill", "pralltriller inverted upper mordent"}})
         add("any", "mark.ornament", {{"kind", v.id}}, v.title, v.hint, v.words + std::string(" ornament markings"));
+    for (const Value& v : {Value{"8va", "8va line, an octave higher", "8va", "ottava alta"}, {"8vb", "8vb line, an octave lower", "8vb", "ottava bassa"},
+                           {"15ma", "15ma line, two octaves higher", "15ma", "quindicesima ottava"}, {"15mb", "15mb line, two octaves lower", "15mb", "quindicesima ottava"},
+                           {"pedal", "Pedal", "Pedal", "ped sustain piano"}})
+        add("any", "mark.line", {{"kind", v.id}}, v.title, v.hint, v.words + std::string(" line markings"));
+    for (const Value& v : {Value{"tremolo1", "Tremolo, one stroke", "Tremolo 1", "repeat 8th eighth"}, {"tremolo2", "Tremolo, two strokes", "Tremolo 2", "repeat 16th sixteenth"},
+                           {"tremolo3", "Tremolo, three strokes", "Tremolo 3", "repeat 32nd fast roll"}, {"arpeggio", "Arpeggio", "Arpeggio", "rolled broken chord strum"},
+                           {"arpeggioUp", "Arpeggio upwards, with an arrow", "Arpeggio up", "rolled broken chord strum"}, {"arpeggioDown", "Arpeggio downwards, with an arrow", "Arpeggio down", "rolled broken chord strum"},
+                           {"glissando", "Glissando to the next note", "Glissando", "slide gliss portamento"}, {"breath", "Breath mark", "Breath", "comma pause"}, {"caesura", "Caesura", "Caesura", "railroad tracks pause break"},
+                           {"downBow", "Down bow", "Down bow", "strings violin playing technique"}, {"upBow", "Up bow", "Up bow", "strings violin playing technique"},
+                           {"harmonic", "Harmonic", "Harmonic", "flageolet open string playing technique"}, {"stopped", "Stopped or muted, or left-hand pizzicato", "Stopped", "plus horn brass closed playing technique"},
+                           {"snapPizzicato", "Snap pizzicato", "Snap pizz.", "bartok strings playing technique"}})
+        add("any", "mark.articulation", {{"kind", v.id}}, v.title, v.hint, v.words + std::string(" markings"));
+    add("any", "ornament.accidental", {{"alter", "1"}}, "Sharp on the ornament", "Ornament sharp", "accidental trill turn mordent markings");
+    add("any", "ornament.accidental", {{"alter", "-1"}}, "Flat on the ornament", "Ornament flat", "accidental trill turn mordent markings");
+    add("any", "ornament.accidental", {{"alter", "0"}}, "Natural on the ornament", "Ornament natural", "accidental trill turn mordent markings");
+    add("any", "ornament.accidental", {{"alter", "1"}, {"side", "below"}}, "Sharp below the ornament", "", "accidental turn markings");
+    add("any", "ornament.accidental", {{"alter", "-1"}, {"side", "below"}}, "Flat below the ornament", "", "accidental turn markings");
+    add("any", "ornament.accidental", {{"alter", "0"}, {"side", "below"}}, "Natural below the ornament", "", "accidental turn markings");
+    add("any", "fingering.set", {}, "Fingerings", "Fingering", "finger number playing technique pima");
+    add("any", "text.set", {}, "Text above this staff", "Text", "words instruction pizz arco technique staff free");
+    add("any", "text.all", {}, "Text for everybody, above this bar", "For everybody", "words instruction system text free");
     add("any", "grace.set", {}, "Grace notes before this note", "Grace notes", "acciaccatura appoggiatura small ornament");
     add("any", "grace.slash", {}, "Slash through grace notes on or off", "Slash", "acciaccatura appoggiatura short long");
     add("any", "mark.slur", {}, "Slur over the selection, or to the next note", "Slur", "legato phrase markings");
     add("any", "rehearsal.toggle", {}, "Rehearsal mark on or off", "Rehearsal mark", "letter section markings");
     add("any", "mark.reset", {}, "Put markings back at their standard height", "Put back", "snap reset default position markings");
-    add("any", "mark.clear", {}, "Remove dynamics, slurs, articulations and ornaments", "Remove", "clear delete markings");
+    add("any", "mark.clear", {}, "Remove dynamics, lines, slurs and signs", "Remove", "clear delete markings");
     add("any", "lyrics.set", {}, "Lyrics", "Lyrics", "words text syllables sing");
+    add("any", "lyrics.set", {{"verse", "2"}}, "Lyrics, second verse", "Verse 2", "words text syllables sing");
     add("any", "chords.set", {}, "Chord symbols", "", "harmony changes Am7");
     add("any", "tempo.set", {}, "Tempo", "", "speed bpm metronome allegro");
     for (const char* voice : {"1", "2", "3", "4"})

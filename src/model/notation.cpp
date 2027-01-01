@@ -12,25 +12,6 @@
 namespace toccata {
 namespace {
 
-// The notes that are sung, from `at` on.
-std::vector<Moment> sungNotes(const Score& score, int staff, int voice, Moment at, size_t most)
-{
-    std::vector<Moment> out;
-    bool tied = false;
-    if (const auto before = previousMoment(score, staff, voice, at)) {
-        const Event* event = eventAt(score, staff, voice, *before);
-        tied = event && std::ranges::any_of(event->notes, &Note::tiedToNext);
-    }
-    for (std::optional<Moment> next = at; next && out.size() < most; next = nextMoment(score, staff, voice, *next)) {
-        const Event* event = eventAt(score, staff, voice, *next);
-        // Starting on the later part of a tie means that note.
-        if (event && !event->isRest() && (!tied || *next == at))
-            out.push_back(*next);
-        tied = event && std::ranges::any_of(event->notes, &Note::tiedToNext);
-    }
-    return out;
-}
-
 // The length of a note name with its sharps or flats at the start of a text, or 0.
 size_t noteNameLength(const std::string& text)
 {
@@ -80,12 +61,32 @@ void renumber(Score& score)
 
 } // namespace
 
+std::vector<Moment> sungNotes(const Score& score, int staff, int voice, Moment at, size_t most)
+{
+    std::vector<Moment> out;
+    bool tied = false;
+    if (const auto before = previousMoment(score, staff, voice, at)) {
+        const Event* event = eventAt(score, staff, voice, *before);
+        tied = event && std::ranges::any_of(event->notes, &Note::tiedToNext);
+    }
+    for (std::optional<Moment> next = at; next && out.size() < most; next = nextMoment(score, staff, voice, *next)) {
+        const Event* event = eventAt(score, staff, voice, *next);
+        // Starting on the later part of a tie means that note.
+        if (event && !event->isRest() && (!tied || *next == at))
+            out.push_back(*next);
+        tied = event && std::ranges::any_of(event->notes, &Note::tiedToNext);
+    }
+    return out;
+}
+
 std::vector<std::string> syllablesOf(const std::string& text)
 {
     std::vector<std::string> out;
     std::string now;
     const auto finish = [&] {
-        if (!now.empty())
+        if (now == "~")
+            now.clear(), out.emplace_back(); // a note without a syllable
+        else if (!now.empty())
             out.push_back(std::exchange(now, {}));
     };
     for (char c : text) {
@@ -106,11 +107,11 @@ std::vector<std::string> syllablesOf(const std::string& text)
     return out;
 }
 
-std::string lyricsFrom(const Score& score, int staff, int voice, Moment at)
+std::string lyricsFrom(const Score& score, int staff, int voice, Moment at, int verse)
 {
     std::string out;
     for (const Moment& note : sungNotes(score, staff, voice, at, SIZE_MAX)) {
-        const std::string& lyric = eventAt(score, staff, voice, note)->lyric;
+        const std::string lyric = eventAt(score, staff, voice, note)->lyricOf(verse);
         if (lyric.empty())
             break;
         if (!out.empty() && out.back() != '-')
@@ -120,9 +121,10 @@ std::string lyricsFrom(const Score& score, int staff, int voice, Moment at)
     return out;
 }
 
-LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, const std::vector<std::string>& syllables)
+LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, const std::vector<std::string>& syllables,
+                         int verse)
 {
-    const size_t old = syllablesOf(lyricsFrom(score, staff, voice, at)).size();
+    const size_t old = syllablesOf(lyricsFrom(score, staff, voice, at, verse)).size();
     const std::vector<Moment> notes = sungNotes(score, staff, voice, at, std::max(old, syllables.size()));
     LyricsWritten out{score, std::max(0, int(syllables.size()) - int(notes.size()))};
     if (notes.empty())
@@ -132,12 +134,67 @@ LyricsWritten withLyrics(const Score& score, int staff, int voice, Moment at, co
                          [&](Event& event, int, Moment m) {
                              if (next < notes.size() && m == notes[next]) {
                                  const std::string syllable = next < syllables.size() ? syllables[next] : "";
-                                 if (event.lyric != syllable)
+                                 if (event.lyricOf(verse) != syllable && event.verseCount() < 2)
                                      event.lyricLift = 0;
-                                 event.lyric = syllable;
+                                 event.setLyric(verse, syllable);
                                  ++next;
                              }
                          });
+    return out;
+}
+
+std::string fingeringsFrom(const Score& score, int staff, int voice, Moment at)
+{
+    std::string out;
+    std::string skipped;
+    for (const Moment& note : sungNotes(score, staff, voice, at, SIZE_MAX)) {
+        const std::string& fingering = eventAt(score, staff, voice, note)->fingering;
+        // One without a fingering does not end the row, but two do.
+        if (fingering.empty() && (out.empty() || !skipped.empty()))
+            break;
+        if (fingering.empty()) {
+            skipped = " _";
+            continue;
+        }
+        out += std::exchange(skipped, {}) + (out.empty() ? "" : " ") + fingering;
+    }
+    return out;
+}
+
+std::optional<LyricsWritten> withFingerings(const Score& score, int staff, int voice, Moment at, const std::string& text)
+{
+    std::vector<std::string> words;
+    std::stringstream in(text);
+    for (std::string word; in >> word;) {
+        bool letter = true; // whether a finger has to come next
+        for (char c : word) {
+            if (letter ? std::string("012345pimaT").find(c) == std::string::npos : c != '+')
+                if (word != "_")
+                    return std::nullopt;
+            letter = !letter;
+        }
+        if (letter || word.size() > 9)
+            return std::nullopt;
+        words.push_back(word == "_" ? "" : word);
+    }
+    std::stringstream before(fingeringsFrom(score, staff, voice, at));
+    size_t old = 0;
+    for (std::string word; before >> word;)
+        ++old;
+    const std::vector<Moment> notes = sungNotes(score, staff, voice, at, std::max(old, words.size()));
+    LyricsWritten out{score, std::max(0, int(words.size()) - int(notes.size()))};
+    if (notes.empty())
+        return out;
+    size_t next = 0;
+    out.score = mapNotes(score, {staff, notes.front(), advance(score, notes.back(), {1, 192}), 0, voice}, [&](Event& event, int, Moment m) {
+        if (next < notes.size() && m == notes[next]) {
+            const std::string fingering = next < words.size() ? words[next] : "";
+            if (event.fingering != fingering)
+                event.fingeringLift = 0;
+            event.fingering = fingering;
+            ++next;
+        }
+    });
     return out;
 }
 
@@ -249,6 +306,27 @@ std::string transposeChord(const std::string& chord, int steps, int semitones)
     return moved(chord.substr(0, slash)) + "/" + moved(chord.substr(slash + 1));
 }
 
+Moment nextBeat(const Score& score, Moment at)
+{
+    const std::vector<Fraction> beats = score.barInfo[at.bar].beatStarts();
+    const auto next = std::ranges::upper_bound(beats, at.offset);
+    return next != beats.end() ? Moment{at.bar, *next} : Moment{at.bar + 1, 0};
+}
+
+std::string writtenChord(const Score& score, int staff, int bar, const std::string& chord)
+{
+    const Pitch middleC;
+    const Pitch written = score.written(staff, bar, middleC);
+    return transposeChord(chord, written.diatonic() - middleC.diatonic(), written.midi() - middleC.midi());
+}
+
+std::string soundingChord(const Score& score, int staff, int bar, const std::string& chord)
+{
+    const Pitch middleC;
+    const Pitch written = score.written(staff, bar, middleC);
+    return transposeChord(chord, middleC.diatonic() - written.diatonic(), middleC.midi() - written.midi());
+}
+
 std::string chordAt(const Score& score, int staff, Moment at)
 {
     if (at.bar < score.barCount()) {
@@ -276,7 +354,9 @@ std::optional<Score> withChords(const Score& score, int staff, Moment at, const 
             at = {at.bar + 1, 0};
             continue;
         }
-        if (word != ".") {
+        if (word == "~") {
+            out = mapMarks(out, staff, at.bar, [&](std::vector<Mark>& marks) { removeMarks(marks, at.offset, isChord); });
+        } else if (word != ".") {
             const auto chord = chordFromText(word);
             if (!chord)
                 return std::nullopt;
@@ -285,12 +365,10 @@ std::optional<Score> withChords(const Score& score, int staff, Moment at, const 
                 marks.push_back({Mark::Chord, at.offset, *chord});
             });
         }
-        // To the next beat, but not over the barline: "|" does that.
-        const std::vector<Fraction> beats = out.barInfo[at.bar].beatStarts();
-        const auto next = std::ranges::upper_bound(beats, at.offset);
-        at = next != beats.end() ? Moment{at.bar, *next} : Moment{at.bar + 1, 0};
+        const int bar = at.bar;
+        at = nextBeat(out, at);
         // After the last beat, a barline that is typed is the one that was just crossed.
-        if (next == beats.end() && words >> std::ws && words.peek() == '|')
+        if (at.bar > bar && words >> std::ws && words.peek() == '|')
             words.get();
     }
     if (!any && at.bar < out.barCount())
@@ -323,6 +401,52 @@ Score withHairpin(const Score& score, int staff, Moment start, Moment end, Mark:
         removeMarks(marks, start.offset, [](const Mark& m) { return m.isHairpin(); });
         if (!there)
             marks.push_back(mark);
+    });
+}
+
+Score withLine(const Score& score, int staff, Moment start, Moment end, Mark::Kind kind, const std::string& text)
+{
+    const Mark mark{kind, start.offset, text, distance(score, start, end)};
+    Score out = score;
+    bool there = false;
+    for (int bar = 0; bar <= std::min(end.bar, score.barCount() - 1); ++bar) {
+        const auto overlaps = [&](const Mark& m) {
+            const Moment at{bar, m.at};
+            return m.kind == kind && at < end && advance(score, at, m.length) > start;
+        };
+        if (std::ranges::none_of(score.bar(staff, bar).marks, overlaps))
+            continue;
+        out = mapMarks(out, staff, bar, [&](std::vector<Mark>& marks) {
+            there = there || (bar == start.bar && std::ranges::any_of(marks, [&](const Mark& m) {
+                return m.kind == kind && m.at == mark.at && m.length == mark.length && m.text == text;
+            }));
+            std::erase_if(marks, overlaps);
+        });
+    }
+    return there ? out : mapMarks(out, staff, start.bar, [&](std::vector<Mark>& marks) { marks.push_back(mark); });
+}
+
+std::string textAt(const Score& score, int staff, Moment at)
+{
+    if (at.bar < score.barCount()) {
+        for (const Mark& mark : score.bar(staff, at.bar).marks) {
+            if (mark.kind == Mark::Text && mark.at == at.offset)
+                return mark.text;
+        }
+    }
+    return {};
+}
+
+Score withText(const Score& score, int staff, Moment at, const std::string& text)
+{
+    return mapMarks(score, staff, at.bar, [&](std::vector<Mark>& marks) {
+        const auto old = std::ranges::find_if(marks, [&](const Mark& m) { return m.kind == Mark::Text && m.at == at.offset; });
+        if (old != marks.end() && !text.empty())
+            old->text = text;
+        else if (old != marks.end())
+            marks.erase(old);
+        else if (!text.empty())
+            marks.push_back({Mark::Text, at.offset, text});
     });
 }
 

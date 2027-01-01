@@ -1,5 +1,7 @@
 #include "commands/editor.h"
 
+#include <cstdlib>
+
 #include "model/notation.h"
 #include "model/repeats.h"
 
@@ -18,7 +20,7 @@ void Editor::open(Score score)
     doc.score = std::move(score);
     mode = Mode::Edit;
     inputAccidental.reset();
-    inputTriplet = false;
+    inputTuplet = 0;
     anchor.reset();
     m_undo.clear();
     m_redo.clear();
@@ -34,7 +36,7 @@ void Editor::swap(Session& kept)
     m_undo.swap(kept.undo);
     m_redo.swap(kept.redo);
     inputAccidental.reset();
-    inputTriplet = false;
+    inputTuplet = 0;
 }
 
 Moment Editor::currentMoment() const
@@ -91,16 +93,24 @@ std::string Editor::describePosition() const
     for (const Mark& mark : score().bar(doc.staff, at.bar).marks) {
         if (mark.at != at.offset)
             continue;
-        extra += mark.kind == Mark::Chord ? ", chord symbol " + mark.text
-            : mark.kind == Mark::Dynamic  ? ", " + mark.text
-            : mark.kind == Mark::Crescendo ? ", crescendo"
-                                           : ", diminuendo";
+        switch (mark.kind) {
+        case Mark::Chord: extra += ", chord symbol " + mark.text; break;
+        case Mark::Dynamic: extra += ", " + mark.text; break;
+        case Mark::Crescendo: extra += ", crescendo"; break;
+        case Mark::Diminuendo: extra += ", diminuendo"; break;
+        case Mark::Ottava: extra += ", start of " + mark.text + " line"; break;
+        case Mark::Pedal: extra += ", pedal"; break;
+        case Mark::Text: extra += ", text " + mark.text; break;
+        }
     }
+    if (const int octaves = score().octavesAt(doc.staff, at))
+        extra += std::string(", sounds ") + (std::abs(octaves) == 1 ? "an octave " : "two octaves ") + (octaves > 0 ? "above" : "below") + " what is on the page";
     static const std::map<Clef, const char*> clefs = {
         {Clef::Treble, "treble"}, {Clef::Treble8Below, "treble"}, {Clef::Alto, "alto"}, {Clef::Tenor, "tenor"}, {Clef::Bass, "bass"}};
     if (const Clef clef = score().clefAt(doc.staff, at); clef != score().clefBefore(doc.staff, at))
         extra += std::string(", change to ") + clefs.at(clef) + " clef";
     if (const BarInfo& info = score().barInfo[at.bar]; at.offset == Fraction(0)) {
+        extra += info.text.empty() ? "" : ", text for everybody " + info.text;
         extra += info.repeatStart ? ", start of repeat" : "";
         extra += info.endings ? ", ending " + endingsText(info.endings) : "";
         for (Sign sign : {Segno, Coda, ToCoda, Fine}) {
@@ -127,22 +137,26 @@ std::string Editor::describePosition() const
     out += std::string(" ") + names[int(event->duration.value)];
     out += event->isRest() ? " rest" : event->notes.size() > 1 ? " chord" : " note";
     if (event->triplet)
-        out += " in a triplet";
-    static const std::pair<Articulation, const char*> articulations[] = {
-        {Staccato, ", staccato"}, {Tenuto, ", tenuto"}, {Accent, ", accent"}, {Marcato, ", marcato"}, {Fermata, ", fermata"},
-        {Trill, ", trill"}, {Turn, ", turn"}, {InvertedTurn, ", inverted turn"}, {Mordent, ", mordent"}, {ShortTrill, ", short trill"}};
-    for (const auto& [articulation, name] : articulations) {
-        if (event->articulations & articulation)
-            out += name;
+        out += event->tupletNotes == 5 ? " in a quintuplet" : " in a triplet";
+    for (const MarkRef& mark : marksIn(score(), {doc.staff, at, advance(score(), at, {1, 960}), 0, doc.voice})) {
+        if (mark.kind != MarkRef::Sign || mark.at != at)
+            continue;
+        std::string name = describeMark(score(), mark);
+        name[0] = char(name[0] - 'A' + 'a');
+        out += ", " + name;
     }
+    if (!event->fingering.empty())
+        out += ", fingering " + event->fingering;
     if (!event->graces.empty())
         out += (event->graces.size() == 1 ? ", grace note " : ", grace notes ") + gracesAt(score(), doc.staff, doc.voice, at);
     if (event->slurEnd)
         out += ", end of slur";
     if (event->slurStart)
         out += ", start of slur";
-    if (!event->lyric.empty() && event->lyric != "_")
-        out += ", lyric " + event->lyric;
+    for (int verse = 0; verse < event->verseCount(); ++verse) {
+        if (const std::string text = event->lyricOf(verse); !text.empty() && text != "_")
+            out += ", lyric " + text + (verse > 0 ? " in verse " + std::to_string(verse + 1) : "");
+    }
     return out + extra + warning;
 }
 

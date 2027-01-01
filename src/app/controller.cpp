@@ -142,8 +142,8 @@ QString Controller::inputText() const
 {
     static const char* const names[] = {"Whole", "Half", "Quarter", "8th", "16th", "32nd", "64th"};
     QString text = QString::fromLatin1(names[int(m_editor.inputDuration.value)]);
-    if (m_editor.inputTriplet)
-        text += tr(" triplet");
+    if (m_editor.inputTuplet)
+        text += m_editor.inputTuplet == 5 ? tr(" quintuplet") : tr(" triplet");
     if (m_editor.inputDuration.dots)
         text = (m_editor.inputDuration.dots > 1 ? tr("Double-dotted ") : tr("Dotted ")) + text.toLower();
     if (m_editor.inputAccidental) {
@@ -190,12 +190,17 @@ QString Controller::question() const
         const bool transposes = m_editor.score().written(m_editor.doc.staff, 0, {}).step != 0;
         return transposes ? tr("Key signature at concert pitch (D, Bb, F#m)") : tr("Key signature (D, Bb, F#m)");
     }
-    case PromptKind::Lyrics: return tr("Lyrics from this note on (glo-ri-a, _ holds a syllable)");
-    case PromptKind::Chords: return tr("Chord symbols (Am D7 | G: a space goes to the next beat, . skips one, | goes to the next bar)");
-    case PromptKind::Tempo: return tr("Tempo from this bar on (120, or Allegro 120)");
+    case PromptKind::Lyrics: return m_input.typing() && m_input.typing()->verse() > 0
+        ? tr("Lyrics, verse %1: space or - goes to the next note, _ holds a syllable, Enter is done").arg(m_input.typing()->verse() + 1)
+        : tr("Lyrics: space or - goes to the next note, _ holds a syllable, Down starts the next verse, Enter is done");
+    case PromptKind::Chords: return tr("Chord symbols: space goes to the next beat, | to the next bar, Enter is done");
+    case PromptKind::Tempo: return tr("Tempo from this bar on, such as 120 or Allegro 120");
     case PromptKind::Instrument: return tr("Add an instrument");
     case PromptKind::Title: return tr("Title");
     case PromptKind::Composer: return tr("Composer");
+    case PromptKind::Text: return tr("Text above this staff");
+    case PromptKind::BarText: return tr("Text for everybody, above this bar");
+    case PromptKind::Fingering: return tr("Fingerings: space goes to the next note, + is for a chord (1+3), Enter is done");
     case PromptKind::Graces: return tr("Grace notes before this note (D E, F#, D5; + joins notes, empty removes them)");
     case PromptKind::Ending: return tr("Ending of these bars (1, or 1, 2 for both; empty removes it)");
     case PromptKind::Times: return tr("How often is the repeat played?");
@@ -263,6 +268,36 @@ void Controller::answer(const QString& text)
 {
     m_input.submitPrompt(text.toStdString());
     update();
+}
+
+void Controller::typeText(const QString& text)
+{
+    const bool moved = m_input.type(text.toStdString());
+    update();
+    if (moved)
+        Q_EMIT wordChanged(false);
+}
+
+bool Controller::moveTyping(int by)
+{
+    if (!m_input.moveTyping(by))
+        return false;
+    update();
+    Q_EMIT wordChanged(by < 0);
+    return true;
+}
+
+void Controller::finishTyping()
+{
+    m_input.finishTyping();
+    update();
+}
+
+void Controller::typeVerse(int by)
+{
+    m_input.typeVerse(by);
+    update();
+    Q_EMIT wordChanged(false);
 }
 
 void Controller::answerChoice(const QVariant& value)
@@ -612,7 +647,7 @@ void Controller::turnScore(int by)
 void Controller::showTab(int scoreId)
 {
     const int tab = tabOf(scoreId);
-    if (tab < 0 || waits())
+    if (tab < 0 || waits() || !m_input.finishTyping())
         return;
     show(tab);
     update();
@@ -621,7 +656,7 @@ void Controller::showTab(int scoreId)
 void Controller::closeTab(int scoreId)
 {
     const int tab = tabOf(scoreId);
-    if (tab < 0 || waits())
+    if (tab < 0 || waits() || !m_input.finishTyping())
         return;
     m_notice.clear();
     if (tab != m_current && !isUnsaved(m_open[size_t(tab)])) {
@@ -683,6 +718,8 @@ bool Controller::readyToClose()
 {
     if (m_choice)
         return false;
+    if (!m_input.finishTyping())
+        m_input.cancelPrompt(); // it makes no sense yet, so there is nothing to keep
     m_keys.cancelCapture();
     if (!m_closing && std::ranges::any_of(m_open, [this](const OpenScore& open) { return isUnsaved(open); })) {
         leaveAll({});

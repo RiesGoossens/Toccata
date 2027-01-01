@@ -16,7 +16,7 @@ std::string musicOf(const Score& score)
     std::stringstream out;
     out << score.title << "|" << score.composer << "\n";
     for (const BarInfo& i : score.barInfo)
-        out << i.beats << "/" << i.beatUnit << " " << i.fifths << " " << i.tempo << i.tempoText << i.rehearsal << " " << i.length().toDouble() << i.pickup << i.repeatStart
+        out << i.beats << "/" << i.beatUnit << " " << i.fifths << " " << i.tempo << i.tempoText << i.text << i.rehearsal << " " << i.length().toDouble() << i.pickup << i.repeatStart
             << i.repeatEnd << " " << i.endings << " " << i.signs << " " << int(i.jump) << "; ";
     for (int s = 0; s < score.staffCount(); ++s) {
         const StaffPtr& staff = score.staves[size_t(s)];
@@ -34,7 +34,7 @@ std::string musicOf(const Score& score)
                 for (const Event& e : events) {
                     out << " " << int(e.duration.value) << std::string(size_t(e.duration.dots), '.');
                     if (e.triplet)
-                        out << (e.triplet == triplet ? "t" : "T");
+                        out << (e.triplet == triplet ? "t" : "T") << e.tupletNotes;
                     triplet = e.triplet;
                     for (const Grace& g : e.graces) {
                         out << "<" << int(g.value) << g.slash;
@@ -45,6 +45,9 @@ std::string musicOf(const Score& score)
                     for (const Note& n : e.notes)
                         out << n.pitch().name() << (n.tiedToNext ? "~" : "");
                     out << (e.slurStart ? "(" : "") << (e.slurEnd ? ")" : "") << (e.articulations ? std::to_string(e.articulations) : "") << e.lyric;
+                    for (int verse = 1; verse < e.verseCount(); ++verse)
+                        out << "/" << e.lyricOf(verse);
+                    out << e.fingering << "^" << e.ornamentAbove.value_or(9) << e.ornamentBelow.value_or(9);
                 }
             }
             for (const ClefChange& c : bar.clefs) {
@@ -209,14 +212,20 @@ TEST_CASE("Files of other programs")
         CHECK(problemsOf(in) == "");
         CHECK(problemsIn(in.score) == "");
     }
-    SECTION("a quintuplet becomes notes that come close")
+    SECTION("a quintuplet stays one, and a septuplet becomes notes that come close")
     {
         std::string five;
         for (const char* step : {"C", "D", "E", "F", "G"})
             five += note(step, 4, "<time-modification><actual-notes>5</actual-notes><normal-notes>4</normal-notes></time-modification>");
         const Imported in = readMusicXml(file("<measure>" + start + "<attributes><divisions>20</divisions></attributes>" + five + note("C", 60) + "</measure>"));
-        CHECK(problemsIn(in.score) == "");
-        CHECK(contains(problemsOf(in), "quintuplets"));
+        CHECK(problemsOf(in) == "");
+        CHECK(describeStaff(in.score, 0) == "{5:C4/16 D4/16 E4/16 F4/16 G4/16} C4/2.");
+        std::string seven;
+        for (const char* step : {"C", "D", "E", "F", "G", "A", "B"})
+            seven += note(step, 4, "<time-modification><actual-notes>7</actual-notes><normal-notes>4</normal-notes></time-modification>");
+        const Imported other = readMusicXml(file("<measure>" + start + "<attributes><divisions>28</divisions></attributes>" + seven + note("C", 84) + "</measure>"));
+        CHECK(problemsIn(other.score) == "");
+        CHECK(contains(problemsOf(other), "septuplets"));
     }
     SECTION("triplets without brackets, and an eighth and a quarter")
     {
@@ -238,9 +247,9 @@ TEST_CASE("Files of other programs")
     SECTION("what cannot be shown is named")
     {
         const Imported in = readMusicXml(file("<measure>" + start + "<note><grace/><pitch><step>C</step><octave>5</octave></pitch></note>"
-            + note("C", 16, "<notations><ornaments><tremolo>3</tremolo></ornaments></notations><lyric number='1'><text>one two</text></lyric><lyric number='2'><text>x</text></lyric>")
+            + note("C", 16, "<notations><ornaments><tremolo type='start'>3</tremolo></ornaments></notations><lyric number='1'><text>one two</text></lyric><lyric number='2'><text>x</text></lyric><lyric number='9'><text>y</text></lyric>")
             + "<note><grace/><pitch><step>D</step><octave>5</octave></pitch></note></measure>"));
-        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: grace notes after the last note of a bar, the second and later verses and tremolos.\n");
+        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: grace notes after the last note of a bar, some lyrics and tremolos between two notes.\n");
         CHECK(in.score.bar(0, 0).voices[0].events[0].graces.size() == 1);
         CHECK(in.score.bar(0, 0).voices[0].events[0].lyric == "one\u00A0two");
     }
@@ -262,7 +271,8 @@ TEST_CASE("Files of other programs")
         CHECK(info[3].signs == unsigned(ToCoda));
         CHECK(info[4].jump == Jump::DalSegnoAlCoda);
         CHECK(info[5].signs == unsigned(Coda));
-        CHECK(problemsOf(in) == "Left out, because Toccata cannot show them yet: texts above and below the staff.\n");
+        CHECK(problemsOf(in) == "");
+        CHECK(textAt(in.score, 0, {6, {3, 4}}) == "dolce");
     }
     SECTION("clefs change in the middle and at the end of a bar")
     {

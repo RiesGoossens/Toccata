@@ -32,13 +32,13 @@ const QPainterPath& outlineOf(char32_t symbol)
     return *path;
 }
 
-void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size)
+void paintGlyph(QPainter& painter, char32_t symbol, QPointF at, double size, double turn)
 {
     const QPainterPath& path = outlineOf(symbol);
-    if (size == 1)
+    if (size == 1 && turn == 0)
         painter.fillPath(path.translated(at), painter.brush());
     else
-        painter.fillPath((QTransform::fromScale(size, size) * QTransform::fromTranslate(at.x(), at.y())).map(path), painter.brush());
+        painter.fillPath((QTransform::fromScale(size, size) * QTransform().rotate(turn) * QTransform::fromTranslate(at.x(), at.y())).map(path), painter.brush());
 }
 
 } // namespace
@@ -115,7 +115,7 @@ void paintBetween(QPainter& painter, const Layout& layout, const PaintColors& co
         if (away(g.at))
             continue;
         painter.setBrush(colors.of(g.tone));
-        paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y), g.scale);
+        paintGlyph(painter, g.symbol, QPointF(g.at.x, g.at.y), g.scale, g.turn);
     }
 
     painter.setPen(colors.ink);

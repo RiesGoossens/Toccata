@@ -1,4 +1,5 @@
 #include "app/scoreview.h"
+#include "model/notation.h"
 #include "window_helpers.h"
 
 using namespace toccata;
@@ -110,4 +111,39 @@ TEST_CASE("Each kind of marking at its standard height", "[marks]")
     const Layout& l = Mouse{app}.view->layout();
     for (MarkRef::Kind kind : {MarkRef::Dynamic, MarkRef::Hairpin, MarkRef::Chord, MarkRef::Lyric, MarkRef::Tempo, MarkRef::Rehearsal})
         CHECK(std::ranges::any_of(l.marks, [&](const PlacedMark& m) { return m.ref.kind == kind; }));
+}
+
+TEST_CASE("Texts and 8va lines are dragged like the other markings", "[marks]")
+{
+    QTemporaryDir folder;
+    App app(folder);
+    const Editor& editor = app.c().editor();
+    app.keys.type("i5cdefgabc");
+    app.keys.press(Qt::Key_Escape);
+    app.keys.press(Qt::Key_Home, Qt::ControlModifier);
+    app.keys.type(",t");
+    app.answer("pizz.");
+    app.keys.press(Qt::Key_Right, Qt::ControlModifier);
+    app.keys.type(",8");
+    Mouse mouse{app};
+    const double step = mouse.view->layout().slotAt(0, {0, {1, 4}})->x - mouse.view->layout().slotAt(0, {0, 0})->x;
+
+    const Point text = Mouse::middle(mouse.mark(MarkRef::Text));
+    mouse.press(text);
+    mouse.move({text.x + step / 2, text.y});
+    mouse.move({text.x + step, text.y + 0.4});
+    mouse.release({text.x + step, text.y + 0.4});
+    CHECK(textAt(editor.score(), 0, {0, {1, 4}}) == "pizz.");
+    REQUIRE(editor.doc.mark);
+    CHECK(liftOf(editor.score(), *editor.doc.mark) == 0);
+
+    const PlacedMark line = mouse.mark(MarkRef::Ottava);
+    const Point grip{line.left + 1, (line.top + line.bottom) / 2};
+    mouse.press(grip);
+    mouse.move({grip.x, grip.y - 1});
+    mouse.move({grip.x, grip.y - 2.1});
+    mouse.release({grip.x, grip.y - 2.1});
+    CHECK(liftOf(editor.score(), line.ref) == 4);
+    app.keys.press(Qt::Key_Delete);
+    CHECK(editor.score().octavesAt(0, {1, 0}) == 0);
 }

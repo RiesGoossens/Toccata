@@ -255,7 +255,6 @@ TEST_CASE("Lyrics are typed for many notes at once and corrected")
     CHECK(s.event(0, 2).lyric.empty());
     CHECK(s.event(0, 3).lyric == "a");
     CHECK(s.event(1, 0).lyric == "_");
-    CHECK(promptStart(s.editor, PromptKind::Lyrics) == "Glo-ri-a _");
     const Layout l = s.layout();
     CHECK(hasLabel(l, "Glo"));
     CHECK(hasLabel(l, "-"));

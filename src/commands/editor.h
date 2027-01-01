@@ -107,7 +107,7 @@ public:
     Mode mode = Mode::Edit;
     Duration inputDuration;
     std::optional<int> inputAccidental; // applies to the next note only
-    bool inputTriplet = false;
+    int inputTuplet = 0; // 3 for triplets, 5 for quintuplets, 0 for normal notes
     std::optional<Anchor> anchor;
     std::optional<Clipping> clipboard;
     std::optional<RepeatableEdit> lastEdit;

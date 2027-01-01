@@ -40,7 +40,7 @@ enum class CommandKind {
 
 // Text the user must supply before the command can run.
 enum class PromptKind { None, GoTo, SendTo, Transpose, Key, Time, Lyrics, Chords, Tempo, Instrument, Title, Composer,
-                        Graces, Ending, Times, Pickup };
+                        Graces, Ending, Times, Pickup, Text, BarText, Fingering };
 
 struct Command {
     std::string id;
@@ -79,6 +79,9 @@ private:
 
 // What the text box starts with for a question, so that lyrics and the like can be corrected.
 std::string promptStart(const Editor& editor, PromptKind kind);
+
+// The notes that a marking goes to: the selection, or else the current one.
+Range rangeForMarks(const Editor& editor);
 
 // Which marking, as arguments for "mark.select" and "mark.place".
 Args markArgs(const MarkRef& mark);

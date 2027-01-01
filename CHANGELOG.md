@@ -2,6 +2,23 @@
 
 The newest version is at the top. The keys are the standard ones; the toolbars and `F1` show yours.
 
+## 1.2.0: The missing signs, and text in the score
+
+**New**
+- **Type where the text goes.** Lyrics, chord symbols, tempos, the title and the composer no longer open a small window: you type them in the score. A space or `-` goes on to the next note, `Backspace` at the start of a word goes back, `↓` starts the next verse, `Enter` is done and `Esc` changes nothing. You can still type or paste many words at once.
+- **Text above the staff.** `,` `T` is for one instrument, such as *pizz.*, and `,` `E` is for everybody. Texts snap into place and move like the other markings.
+- **A new group of keys, `,`** for lines, playing signs and text. Wait a moment after the `,` and a card shows them all. They are also in the Add menu and the search.
+- **8va and 8vb lines** (`,` `8` and `,` `9`), **15ma and 15mb**, and **pedal marks** (`,` `P`). They go over what you selected. The notes keep their sound.
+- **Tremolos** with one, two or three strokes, **arpeggios**, **glissandos**, **breath marks** and **caesuras**, which you also hear in playback.
+- **Playing techniques**: down bow, up bow, harmonic, stopped and snap pizzicato. And **fingerings** with `,` `F`.
+- **Accidentals on ornaments**: `,` `=`, `,` `-` and `,` `0` after you added a trill, turn or mordent.
+- **More verses**, up to eight.
+- **Quintuplets** with `Ctrl+5`, just like triplets with `Ctrl+3`.
+
+**Changed**
+- MusicXML files keep all of this, both ways. Opening one from another program leaves out much less.
+- Scores you save with 1.2.0 do not open in older versions of Toccata. Older scores open as always.
+
 ## 1.1.0: Looks like sheet music, and markings that snap
 
 **New**

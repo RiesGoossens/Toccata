@@ -1,5 +1,6 @@
 #pragma once
 #include "input/keymap.h"
+#include "input/scoretext.h"
 
 namespace toccata {
 
@@ -40,6 +41,18 @@ public:
     void chooseInstrument(const std::string& id);
     void cancelPrompt();
 
+    // The text that is typed in the score, if the question is one of those; otherwise it has a window.
+    const ScoreText* typing() const { return m_text ? &*m_text : nullptr; }
+    // The score as it would be with the text that is typed so far.
+    Score preview() const;
+    // What the text field holds now. Returns whether it has to show another word; see ScoreText::type().
+    bool type(const std::string& text);
+    bool moveTyping(int by);
+    // Writes the text and goes on with the next verse, or the one before, from the first note again.
+    void typeVerse(int by);
+    // Writes the text. False if it is not right yet; then the question stays.
+    bool finishTyping();
+
     // Forgets a half-typed action or key sequence.
     void reset();
 
@@ -70,7 +83,10 @@ private:
     Args m_args;
     std::string m_actionKeys;
     std::string m_count;
+    void askNow();
+
     PromptKind m_prompt = PromptKind::None;
+    std::optional<ScoreText> m_text;
     std::string m_message;
     bool m_messageIsError = false;
 };
