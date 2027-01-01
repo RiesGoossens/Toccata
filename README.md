@@ -3,7 +3,7 @@
 A music notation program that you can run entirely from the keyboard. Write music as fast as you can think it.
 
 You can write for strings, woodwinds, brass, piano and voices, with several
-voices on a staff, triplets, slurs, dynamics, ornaments, grace notes, repeats, clef changes, lyrics and chord symbols. Several scores can be open at once, each in its own tab. You can copy, repeat, send to another
+voices on a staff, triplets and quintuplets, slurs, dynamics, ornaments, tremolos, 8va lines, pedal marks, grace notes, repeats, clef changes, lyrics in several verses, chord symbols and other text. Several scores can be open at once, each in its own tab. You can copy, repeat, send to another
 instrument, transpose and listen, then print the score and its parts or exchange it with other programs. If the app or the computer crashes, it offers your
 unsaved work the next time you start it.
 
@@ -69,6 +69,7 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `Alt+1` – `Alt+4` | Voice |
 | `;` then a key | Markings, see below |
 | `/` then a key | Repeats, clefs and the pickup bar, see below |
+| `,` then a key | Lines, playing signs and text, see below |
 | `Ctrl+L` / `Ctrl+Shift+K` | Lyrics / chord symbols |
 | `Ctrl+I` / `Ctrl+Shift+I` | Add / remove an instrument |
 | `Ctrl+Shift+C` | Concert pitch on or off |
@@ -87,7 +88,7 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `2`–`7` | 32nd, 16th, 8th, quarter, half, whole |
 | `R` / `.` | Rest / dot, twice for a double dot (press the dot before the note) |
 | `T` | The same note again, tied |
-| `Ctrl+3` | Triplets on or off |
+| `Ctrl+3` / `Ctrl+5` | Triplets / quintuplets on or off |
 | `S` | Start a slur at the next note, and end it at the last one |
 | `-` `=` `0` | Flat, sharp, natural for the next note; twice for double flat or sharp |
 | `H` / `L`, `J` / `K` | Previous / next note, octave down / up |
@@ -98,7 +99,7 @@ These are the standard keys, from [`default.json`](resources/keymaps/default.jso
 | `H` / `L`, `B` / `W`, `J` / `K` | Move by note, bar, staff |
 | `G` | Go to a bar, an instrument or a rehearsal mark |
 | `M` | Choose a marking to move it; again for the next one |
-| `Ctrl+3` | Make a triplet, or undo it |
+| `Ctrl+3` / `Ctrl+5` | Make a triplet / a quintuplet, or undo it |
 | `V` | Select: every movement extends the selection until `Esc` |
 | `Y`, `P`, `D` | Copy, paste, delete |
 | `R`, `S`, `T` | Repeat, send to an instrument, transpose |
@@ -121,7 +122,25 @@ selection they act at once.
 | `G` / `H` | Grace notes before the note / with a slash or without |
 | `R` | Rehearsal mark |
 | `B` | Put markings back at their standard height |
-| `X` | Remove dynamics, slurs and articulations |
+| `X` | Remove dynamics, lines, slurs and signs |
+
+| `,` then | |
+|---|---|
+| `8` `9` / `5` `6` | 8va, 8vb / 15ma, 15mb line |
+| `P` | Pedal |
+| `1` `2` `3` | Tremolo with so many strokes, on one note |
+| `A` `U` `N` | Arpeggio, with an arrow up, with an arrow down |
+| `G` | Glissando to the next note |
+| `,` `/` | Breath mark, caesura |
+| `D` `V` `H` `S` `Z` | Down bow, up bow, harmonic, stopped, snap pizzicato |
+| `=` `-` `0` | Sharp, flat, natural on an ornament |
+| `F` | Fingerings |
+| `T` / `E` | Text above this staff / for everybody |
+| `L` | Lyrics, second verse |
+
+Lines go over the selection, or else to the end of the bar.
+
+![The new signs, from an 8va line to a quintuplet](docs/signs.png)
 
 **Moving a marking:** click it, or press `M`. `←` and `→` move it from note to note, `↑` and `↓` half a space up or down,
 `Delete` removes it and `Esc` lets go. With the mouse, drag it. Near a note and near its standard height it snaps. Every kind
@@ -146,11 +165,18 @@ marking back, or everything in the selection.
 
 **Grace notes:** `D E` puts two before the note, and `D+F` one with two notes. Leave it empty to remove them.
 
-**Lyrics:** type the words for many notes at once. `Glo-ri-a` divides a word, and `_` holds a syllable for one more note.
+**Text** is typed in the score itself: lyrics, chord symbols, fingerings, tempos, other texts, the title and the composer.
+`Enter` is done, `Esc` leaves everything as it was, and `Tab` or the arrow keys go to the next word. An empty word removes what was there.
 
-**Chord symbols:** `Am D7 | G . C` puts one on each beat. `.` skips a beat and `|` goes to the next bar.
+- **Lyrics:** a space goes to the next note, `-` too but inside a word, and `_` holds a syllable for one more note. `↓` starts the next verse. `Glo-ri-a` at once, or pasted, works as well.
+- **Chord symbols:** a space goes to the next beat and `|` to the next bar.
+- **Fingerings:** `0`–`5`, or `p` `i` `m` `a` and `T`. A space goes to the next note, and `1+3` is for a chord.
+
+![Lyrics typed below the notes](docs/typing-in-the-score.png)
 
 **Transpose** (`T`) takes an interval such as `-8`, or a key such as `D` or `F#m`.
+
+**8va lines** change what is on the page and not what sounds: the notes under an 8va line stand an octave lower.
 
 **Transposing instruments** such as clarinet and horn show the notes that the player reads. Key signatures are typed at
 concert pitch. Notes that an instrument cannot play are coloured, and **Next note out of range** (`Ctrl+K`) finds them.
@@ -170,7 +196,7 @@ prints. All parts together become one PDF file for each instrument, in a folder 
 player reads, and joins empty bars into one long rest.
 
 **MusicXML** is how notation programs exchange scores. `Ctrl+Shift+E` exports, and `Ctrl+O` also opens `.musicxml`, `.xml`
-and `.mxl` files. Toccata cannot show everything other programs can, such as drums, arpeggios and quintuplets. It then tells you
+and `.mxl` files. Toccata cannot show everything other programs can, such as drums, tremolos between two notes and septuplets. It then tells you
 what it left out or changed. The other program's file is never changed.
 
 ## Easier to see and hear
