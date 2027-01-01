@@ -52,7 +52,7 @@ TEST_CASE("Markings have the same height on every line of music")
         CHECK(y == Catch::Approx(7.5));
     REQUIRE(heights(l, MarkRef::Chord).size() == 3);
     for (double y : heights(l, MarkRef::Chord))
-        CHECK(y == Catch::Approx(-3.1));
+        CHECK(y == Catch::Approx(-2.6));
     for (double y : heights(l, MarkRef::Hairpin))
         CHECK(y == Catch::Approx(6.9));
 }

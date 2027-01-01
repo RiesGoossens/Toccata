@@ -78,11 +78,11 @@ constexpr double endingSize = 1.9;
 // same in the whole score. Only where notes are in the way, all of a kind on that line of music move out.
 constexpr double dynamicsHeight = 3.5;
 constexpr double lyricsHeight = 3.4;
-constexpr double chordsHeight = 3.1;
-constexpr double tempoHeight = 3.5;
+constexpr double chordsHeight = 2.6;
+constexpr double tempoHeight = 2.3;
 constexpr double lyricsUnderDynamics = 2.6; // from line to line
 constexpr double lyricsUnderLyrics = 2.5;
-constexpr double tempoOverChords = 2.6;
+constexpr double tempoOverChords = 2.5;
 constexpr double liftStep = 0.5;
 // Dragged this close to its standard height, a marking goes back to it.
 constexpr double snapDistance = 0.9;
