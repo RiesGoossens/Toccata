@@ -15,8 +15,8 @@ namespace {
 using pugi::xml_node;
 using namespace musicxml;
 
-// Fine enough for a 64th in a triplet.
-constexpr int divisions = 48; // to a quarter
+// Fine enough for a 64th in a triplet or a quintuplet.
+constexpr int divisions = 240; // to a quarter
 
 int ticks(Fraction time) { return int((time * Fraction(4 * divisions)).num()); }
 
@@ -88,7 +88,7 @@ private:
     struct Sign {
         Fraction at;
         const Mark* mark;
-        bool end = false; // of a hairpin
+        bool end = false; // of a hairpin, an 8va line or a pedal
         int number = 1;
     };
 
@@ -196,18 +196,19 @@ private:
             words(jumpText(info.jump), "dalsegno", "segno");
     }
 
-    // The marks of a staff by bar, and the ends of its hairpins. Hairpins at the same time need
+    // The marks of a staff by bar, and the ends of its hairpins and lines. Those at the same time need
     // different numbers, also those on the other staff of the part.
     std::map<int, std::vector<Sign>> signsOf(int staff, int place, int staves) const
     {
         std::map<int, std::vector<Sign>> out;
-        std::vector<Moment> open; // the end of the last hairpin with each number
+        std::map<Mark::Kind, std::vector<Moment>> ends; // of the last one with each number
         for (int bar = 0; bar < m_score.barCount(); ++bar) {
             for (const Mark& mark : m_score.bar(staff, bar).marks) {
-                if (!mark.isHairpin()) {
+                if (!mark.hasLength()) {
                     out[bar].push_back({mark.at, &mark});
                     continue;
                 }
+                std::vector<Moment>& open = ends[mark.isHairpin() ? Mark::Crescendo : mark.kind];
                 const Moment start{bar, mark.at};
                 const size_t number = size_t(std::ranges::find_if(open, [&](const Moment& m) { return m <= start; }) - open.begin());
                 if (number == open.size())
@@ -286,6 +287,11 @@ private:
         if (const std::string mark = m_score.rehearsalMark(bar); !mark.empty())
             add(add(direction(measure, "above"), "direction-type"), "rehearsal", mark);
         const BarInfo& info = m_score.barInfo[size_t(bar)];
+        if (!info.text.empty()) {
+            xml_node node = direction(measure, "above");
+            node.append_attribute("system") = "only-top";
+            add(add(node, "direction-type"), "words", info.text);
+        }
         for (const auto& [sign, name] : {std::pair(Segno, "segno"), std::pair(Coda, "coda")}) {
             if (!(info.signs & sign))
                 continue;
@@ -312,9 +318,24 @@ private:
             writeChord(measure, staff, bar, mark.text, offset);
             return;
         }
-        xml_node node = direction(measure, "below");
+        const int octaves = mark.kind == Mark::Ottava ? octavesOf(mark.text) : 0;
+        xml_node node = direction(measure, mark.kind == Mark::Text || octaves > 0 ? "above" : "below");
         xml_node type = add(node, "direction-type");
-        if (mark.isHairpin()) {
+        if (mark.kind == Mark::Text) {
+            add(type, "words", mark.text);
+        } else if (mark.kind == Mark::Ottava) {
+            // The type says where the notes stand, seen from where they sound.
+            xml_node shift = add(type, "octave-shift");
+            shift.append_attribute("type") = sign.end ? "stop" : octaves > 0 ? "down" : "up";
+            shift.append_attribute("number") = sign.number;
+            shift.append_attribute("size") = std::abs(octaves) == 2 ? 15 : 8;
+        } else if (mark.kind == Mark::Pedal) {
+            xml_node pedal = add(type, "pedal");
+            pedal.append_attribute("type") = sign.end ? "stop" : "start";
+            pedal.append_attribute("number") = sign.number;
+            pedal.append_attribute("line") = "no";
+            pedal.append_attribute("sign") = "yes";
+        } else if (mark.isHairpin()) {
             xml_node wedge = add(type, "wedge");
             wedge.append_attribute("type") = sign.end ? "stop" : mark.kind == Mark::Crescendo ? "crescendo" : "diminuendo";
             wedge.append_attribute("number") = sign.number;
@@ -420,15 +441,20 @@ private:
         signsBefore(length + Fraction(1), length);
     }
 
-    // The pitches that are tied into an event.
-    std::vector<Pitch> tiedInto(int staff, int bar, const std::vector<Event>& events, size_t index) const
+    // The event before one, if it is in the same bar or the bar before.
+    const Event* eventBefore(int staff, int bar, const std::vector<Event>& events, size_t index) const
     {
-        const Event* before = nullptr;
         const size_t voice = size_t(m_voice % 4);
         if (index > 0)
-            before = &events[index - 1];
-        else if (bar > 0 && voice < m_score.bar(staff, bar - 1).voices.size() && !m_score.bar(staff, bar - 1).voices[voice].events.empty())
-            before = &m_score.bar(staff, bar - 1).voices[voice].events.back();
+            return &events[index - 1];
+        if (bar > 0 && voice < m_score.bar(staff, bar - 1).voices.size() && !m_score.bar(staff, bar - 1).voices[voice].events.empty())
+            return &m_score.bar(staff, bar - 1).voices[voice].events.back();
+        return nullptr;
+    }
+
+    // The pitches that are tied into an event.
+    static std::vector<Pitch> tiedInto(const Event* before)
+    {
         std::vector<Pitch> out;
         for (size_t i = 0; before && i < before->notes.size(); ++i) {
             if (before->notes[i].tiedToNext)
@@ -479,7 +505,9 @@ private:
                     const std::vector<const char*>& beams, bool tripletStarts, bool tripletEnds)
     {
         const Event& event = events[index];
-        const std::vector<Pitch> tied = tiedInto(staff, bar, events, index);
+        const Event* before = eventBefore(staff, bar, events, index);
+        const std::vector<Pitch> tied = tiedInto(before);
+        const bool slideEnds = before && before->articulations & Glissando;
         writeGraces(measure, staff, bar, event.graces);
         for (size_t n = 0; n < std::max<size_t>(1, event.notes.size()); ++n) {
             xml_node node = add(measure, "note");
@@ -505,8 +533,8 @@ private:
                 add(node, "dot");
             if (event.triplet) {
                 xml_node change = add(node, "time-modification");
-                add(change, "actual-notes", 3);
-                add(change, "normal-notes", 2);
+                add(change, "actual-notes", event.tupletNotes);
+                add(change, "normal-notes", normalCount(event.tupletNotes));
             }
             if (m_number > 0)
                 add(node, "staff", m_number);
@@ -515,14 +543,16 @@ private:
                 beam.append_attribute("number") = int(level) + 1;
                 beam.text().set(beams[level]);
             }
-            writeNotations(node, event, note, isFirst, tieEnds, tripletStarts, tripletEnds);
+            writeNotations(node, event, n, tieEnds, tripletStarts, tripletEnds, slideEnds);
             if (isFirst)
-                writeLyric(node, event);
+                writeLyrics(node, event);
         }
     }
 
-    void writeNotations(xml_node node, const Event& event, const Note* note, bool isFirst, bool tieEnds, bool tripletStarts, bool tripletEnds)
+    void writeNotations(xml_node node, const Event& event, size_t n, bool tieEnds, bool tripletStarts, bool tripletEnds, bool slideEnds)
     {
+        const Note* note = event.isRest() ? nullptr : &event.notes[n];
+        const bool isFirst = n == 0;
         xml_node all = node.append_child("notations");
         const auto typed = [&](const char* name, const char* type, int number) {
             xml_node out = add(all, name);
@@ -543,7 +573,11 @@ private:
                 typed("tuplet", "start", 0);
             if (tripletEnds)
                 typed("tuplet", "stop", 0);
-            if (event.articulations & unsigned(Staccato | Tenuto | Accent | Marcato)) {
+            if (note && slideEnds)
+                typed("glissando", "stop", m_voice + 1);
+            if (event.articulations & Glissando)
+                typed("glissando", "start", m_voice + 1);
+            if (event.articulations & (Staccato | Tenuto | Accent | Marcato | breaths)) {
                 xml_node list = add(all, "articulations");
                 if (event.articulations & Accent)
                     add(list, "accent");
@@ -553,33 +587,79 @@ private:
                     add(list, "staccato");
                 if (event.articulations & Tenuto)
                     add(list, "tenuto");
+                if (event.articulations & BreathMark)
+                    add(list, "breath-mark");
+                if (event.articulations & Caesura)
+                    add(list, "caesura");
             }
             for (const auto& [ornament, name] : ornamentNames) {
-                if (event.articulations & ornament)
-                    add(add(all, "ornaments"), name);
+                if (!(event.articulations & ornament))
+                    continue;
+                xml_node list = add(all, "ornaments");
+                add(list, name);
+                for (const auto& [alter, side] : {std::pair(event.ornamentAbove, "above"), {event.ornamentBelow, "below"}}) {
+                    if (!alter)
+                        continue;
+                    xml_node accidental = add(list, "accidental-mark");
+                    accidental.append_attribute("placement") = side;
+                    accidental.text().set(*alter > 0 ? "sharp" : *alter < 0 ? "flat" : "natural");
+                }
+            }
+            if (event.articulations & tremolos) {
+                xml_node tremolo = add(add(all, "ornaments"), "tremolo");
+                tremolo.append_attribute("type") = "single";
+                tremolo.text().set(event.articulations & Tremolo1 ? 1 : event.articulations & Tremolo2 ? 2 : 3);
             }
             if (event.articulations & Fermata)
                 add(all, "fermata");
+        }
+        writeTechnical(all, event, n);
+        if (event.articulations & arpeggios) {
+            xml_node arpeggio = add(all, "arpeggiate");
+            if (!(event.articulations & Arpeggio))
+                arpeggio.append_attribute("direction") = event.articulations & ArpeggioUp ? "up" : "down";
         }
         if (!all.first_child())
             node.remove_child(all);
     }
 
-    void writeLyric(xml_node node, const Event& event)
+    // Playing techniques, and the fingers of a chord each at its own note.
+    static void writeTechnical(xml_node all, const Event& event, size_t n)
     {
-        if (event.lyric.empty())
-            return;
-        xml_node lyric = add(node, "lyric");
-        lyric.append_attribute("number") = 1;
-        if (event.lyric == "_") {
-            add(lyric, "extend").append_attribute("type") = "continue";
-            return;
+        xml_node list = all.append_child("technical");
+        for (const auto& [sign, name] : technicalNames) {
+            if (n == 0 && event.articulations & sign)
+                add(list, name);
         }
-        const bool inWord = m_sung[m_voice];
-        const bool goesOn = event.lyric.size() > 1 && event.lyric.back() == '-';
-        m_sung[m_voice] = goesOn;
-        add(lyric, "syllabic", inWord ? (goesOn ? "middle" : "end") : (goesOn ? "begin" : "single"));
-        add(lyric, "text", goesOn ? event.lyric.substr(0, event.lyric.size() - 1) : event.lyric);
+        std::stringstream fingers(event.fingering);
+        size_t finger = 0;
+        for (std::string text; std::getline(fingers, text, '+'); ++finger) {
+            if (!event.isRest() && std::min(finger, event.notes.size() - 1) == n)
+                add(list, std::string("pima").find(text) != std::string::npos ? "pluck" : "fingering", text);
+        }
+        if (!list.first_child())
+            all.remove_child(list);
+    }
+
+    void writeLyrics(xml_node node, const Event& event)
+    {
+        for (int verse = 0; verse < event.verseCount(); ++verse) {
+            const std::string text = event.lyricOf(verse);
+            if (text.empty())
+                continue;
+            xml_node lyric = add(node, "lyric");
+            lyric.append_attribute("number") = verse + 1;
+            if (text == "_") {
+                add(lyric, "extend").append_attribute("type") = "continue";
+                continue;
+            }
+            bool& sung = m_sung[{m_voice, verse}];
+            const bool inWord = sung;
+            const bool goesOn = text.size() > 1 && text.back() == '-';
+            sung = goesOn;
+            add(lyric, "syllabic", inWord ? (goesOn ? "middle" : "end") : (goesOn ? "begin" : "single"));
+            add(lyric, "text", goesOn ? text.substr(0, text.size() - 1) : text);
+        }
     }
 
     // For each note, what each of its beams does there.
@@ -613,7 +693,7 @@ private:
     int m_number = 0; // of the staff in its part, or 0 if it is the only one
     int m_voice = 0;  // in its part, from 0
     int m_octave = 0; // 1 if the clef of the part has an 8 below it
-    std::map<int, bool> m_sung; // whether the last syllable of a voice goes on
+    std::map<std::pair<int, int>, bool> m_sung; // whether the last syllable of a voice and verse goes on
 };
 
 } // namespace

@@ -234,9 +234,9 @@ bool playable(const Pitch& p)
 Result writeAtCursor(Editor& e, const std::vector<NewNote>& notes)
 {
     const Moment at = e.doc.cursor;
-    auto written = writeNote(e.score(), e.doc.staff, e.doc.voice, at, e.inputDuration, e.inputTriplet, notes);
+    auto written = writeNote(e.score(), e.doc.staff, e.doc.voice, at, e.inputDuration, e.inputTuplet, notes);
     if (!written)
-        return Result::fail("A triplet of that length does not fit in this bar.");
+        return Result::fail(std::string("A ") + (e.inputTuplet == 5 ? "quintuplet" : "triplet") + " of that length does not fit in this bar.");
     e.doc.score = std::move(written->score);
     e.doc.lastEntered = at;
     e.doc.cursor = written->end;
@@ -879,17 +879,19 @@ Result selectVoice(Editor& e, const Args&)
     return {true, voice ? "Only voice " + std::to_string(*voice + 1) + " is selected." : "All voices are selected."};
 }
 
-Result toggleInputTriplet(Editor& e, const Args&)
+Result toggleInputTriplet(Editor& e, const Args& args)
 {
-    e.inputTriplet = !e.inputTriplet;
+    const int notes = args.number("notes").value_or(3);
+    e.inputTuplet = e.inputTuplet == notes ? 0 : notes == 5 ? 5 : 3;
     return {};
 }
 
-Result toggleNoteTriplet(Editor& e, const Args&)
+Result toggleNoteTriplet(Editor& e, const Args& args)
 {
-    auto changed = toggleTriplet(e.score(), e.doc.staff, e.doc.voice, e.currentMoment());
+    const int notes = args.number("notes").value_or(3) == 5 ? 5 : 3;
+    auto changed = toggleTriplet(e.score(), e.doc.staff, e.doc.voice, e.currentMoment(), notes);
     if (!changed)
-        return Result::fail("A triplet needs a note without dots.");
+        return Result::fail(notes == 5 ? "A quintuplet needs a note without dots that is at least a 16th." : "A triplet needs a note without dots.");
     const auto place = tripletAt(e.score(), e.doc.staff, e.doc.voice, e.currentMoment());
     e.doc.score = std::move(*changed);
     if (place)
@@ -949,45 +951,154 @@ std::string noPlace(const Editor& e)
     return e.doc.selection || e.currentMoment().bar < e.score().barCount() ? "" : "The cursor is at the end of the score.";
 }
 
-Result markArticulation(Editor& e, const Args& args)
+// Adds a sign to notes, or removes it if all of them have it.
+Result toggleSignOn(Editor& e, unsigned sign, const std::string& name)
 {
-    static const std::map<std::string, Articulation> known = {
-        {"staccato", Staccato}, {"tenuto", Tenuto}, {"accent", Accent}, {"marcato", Marcato}, {"fermata", Fermata}};
-    const auto found = known.find(args.text("kind"));
-    if (found == known.end())
-        return Result::fail("Unknown articulation.");
     const Range range = markedRange(e);
+    const bool needsChord = sign & arpeggios;
+    bool any = false;
     bool all = true;
-    mapNotes(e.score(), range, [&](Event& event, int, Moment) { all = all && (event.articulations & found->second); });
-    e.doc.score = mapNotes(e.score(), range, [&](Event& event, int, Moment) {
-        if (all)
-            event.articulations &= ~unsigned(found->second);
-        else
-            event.articulations |= found->second;
-        if (all)
-            event.setLift(found->second, 0);
+    const auto each = [&](const std::function<void(Event&, int, Moment)>& change) {
+        return mapNotes(e.score(), range, [&](Event& event, int voice, Moment at) {
+            if (!needsChord || event.notes.size() > 1)
+                change(event, voice, at);
+        });
+    };
+    each([&](Event& event, int, Moment) {
+        any = true;
+        all = all && (event.articulations & sign);
     });
-    return {true, (all ? "Removed the " : "Added ") + found->first + "."};
+    if (!any)
+        return Result::fail("An arpeggio needs a chord.");
+    if (sign == Glissando && !e.doc.selection) {
+        const auto next = nextMoment(e.score(), range.staff, *range.voice, range.start);
+        const Event* to = next ? eventAt(e.score(), range.staff, *range.voice, *next) : nullptr;
+        if (!all && (!to || to->isRest()))
+            return Result::fail("A glissando needs a note after this one.");
+    }
+    e.doc.score = each([&](Event& event, int, Moment) {
+        // A new one of a kind starts at its standard height, in place of the old one.
+        if (all || !(event.articulations & sign)) {
+            std::erase_if(event.lifts, [&](const auto& lift) { return lift.first & groupOf(sign); });
+            if (sign & ornaments) {
+                event.ornamentAbove.reset();
+                event.ornamentBelow.reset();
+            }
+        }
+        event.articulations = (event.articulations & ~groupOf(sign)) | (all ? 0u : sign);
+    });
+    const bool withArticle = sign & ~unsigned(Staccato | Tenuto | Accent | Marcato | Fermata);
+    const std::string article = !withArticle ? "" : std::string("aeiou").find(name[0]) != std::string::npos ? "an " : "a ";
+    return {true, (all ? "Removed the " : "Added " + article) + name + "."};
 }
 
-Result markOrnament(Editor& e, const Args& args)
+const std::map<std::string, Articulation>& signKinds()
 {
-    static const std::map<std::string, std::pair<Articulation, const char*>> known = {
-        {"trill", {Trill, "trill"}}, {"turn", {Turn, "turn"}}, {"invertedTurn", {InvertedTurn, "inverted turn"}},
-        {"mordent", {Mordent, "mordent"}}, {"shortTrill", {ShortTrill, "short trill"}}};
-    const auto found = known.find(args.text("kind"));
-    if (found == known.end())
-        return Result::fail("Unknown ornament.");
-    const auto [ornament, name] = found->second;
+    static const std::map<std::string, Articulation> known = {
+        {"staccato", Staccato}, {"tenuto", Tenuto}, {"accent", Accent}, {"marcato", Marcato}, {"fermata", Fermata},
+        {"trill", Trill}, {"turn", Turn}, {"invertedTurn", InvertedTurn}, {"mordent", Mordent}, {"shortTrill", ShortTrill},
+        {"tremolo1", Tremolo1}, {"tremolo2", Tremolo2}, {"tremolo3", Tremolo3},
+        {"arpeggio", Arpeggio}, {"arpeggioUp", ArpeggioUp}, {"arpeggioDown", ArpeggioDown}, {"glissando", Glissando},
+        {"breath", BreathMark}, {"caesura", Caesura}, {"downBow", DownBow}, {"upBow", UpBow}, {"harmonic", Harmonic},
+        {"stopped", Stopped}, {"snapPizzicato", SnapPizzicato}};
+    return known;
+}
+
+auto markSign(const char* what)
+{
+    return [what](Editor& e, const Args& args) {
+        const auto found = signKinds().find(args.text("kind"));
+        if (found == signKinds().end())
+            return Result::fail(std::string("Unknown ") + what + ".");
+        return toggleSignOn(e, found->second, lower(nameOfSign(found->second)));
+    };
+}
+
+// For the notes that an ornament adds: the one above, or the one below.
+Result markOrnamentAccidental(Editor& e, const Args& args)
+{
+    const int alter = std::clamp(args.number("alter").value_or(0), -1, 1);
+    const std::string side = args.text("side");
+    const auto slot = [&](Event& event) -> std::optional<int>& {
+        const bool below = side.empty() ? bool(event.articulations & Mordent) : side == "below";
+        return below ? event.ornamentBelow : event.ornamentAbove;
+    };
     const Range range = markedRange(e);
+    bool any = false;
     bool all = true;
-    mapNotes(e.score(), range, [&](Event& event, int, Moment) { all = all && (event.articulations & ornament); });
-    e.doc.score = mapNotes(e.score(), range, [&](Event& event, int, Moment) {
-        if (all || !(event.articulations & ornament)) // a new one starts at its standard height
-            std::erase_if(event.lifts, [](const auto& lift) { return lift.first & ornaments; });
-        event.articulations = (event.articulations & ~ornaments) | (all ? 0u : unsigned(ornament));
+    const auto each = [&](const std::function<void(Event&)>& change) {
+        return mapNotes(e.score(), range, [&](Event& event, int, Moment) {
+            if (event.articulations & ornaments)
+                change(event);
+        });
+    };
+    each([&](Event& event) {
+        any = true;
+        all = all && slot(event) == alter;
     });
-    return {true, (all ? "Removed the " : "Added ") + std::string(all ? "" : ornament == InvertedTurn ? "an " : "a ") + name + "."};
+    if (!any)
+        return Result::fail("There is no ornament here. Add a trill, a turn or a mordent first.");
+    e.doc.score = each([&](Event& event) { slot(event) = all ? std::nullopt : std::optional(alter); });
+    const std::string name = alter > 0 ? "sharp" : alter < 0 ? "flat" : "natural";
+    return {true, (all ? "Removed the " : "Added a ") + name + (all ? " from" : " to") + " the ornament."};
+}
+
+// An 8va line or a pedal: over the selection, or else to the end of the bar.
+Result markLine(Editor& e, const Args& args)
+{
+    const std::string kind = args.text("kind");
+    const bool pedal = kind == "pedal";
+    if (!pedal && octavesOf(kind) == 0)
+        return Result::fail("Unknown line.");
+    const Range range = markedRange(e);
+    const Moment end = e.doc.selection ? std::min(range.end, Moment{e.score().barCount(), 0}) : Moment{range.start.bar + 1, 0};
+    // A pedal is for the whole instrument, and stands below it.
+    const int staff = pedal ? stavesOfPart(e.score(), range.staff).second : range.staff;
+    const auto count = [](const Score& score, int s) { return marksIn(score, {s, {0, 0}, {score.barCount(), 0}}).size(); };
+    const size_t before = count(e.score(), staff);
+    e.doc.score = withLine(e.score(), staff, range.start, end, pedal ? Mark::Pedal : Mark::Ottava, pedal ? "" : kind);
+    const std::string name = pedal ? "pedal" : kind + " line";
+    if (count(e.score(), staff) < before)
+        return {true, "Removed the " + name + "."};
+    return {true, (pedal ? "Added a " : "Added an ") + name + (e.doc.selection ? "." : " to the end of the bar. Select notes first for another length.")};
+}
+
+Result setFingerings(Editor& e, const Args& args)
+{
+    const int staff = e.doc.selection ? e.doc.selection->staff : e.doc.staff;
+    auto out = withFingerings(e.score(), staff, e.doc.voice, markedRange(e).start, args.text("text"));
+    if (!out)
+        return Result::fail("A fingering is a number from 0 to 5, or p, i, m, a or T. Use + for a chord, such as 1+3.");
+    e.doc.score = std::move(out->score);
+    return {true, out->left ? plural(out->left, "fingering") + " had no note." : ""};
+}
+
+std::string trimmed(std::string text)
+{
+    while (!text.empty() && text.back() == ' ')
+        text.pop_back();
+    text.erase(0, std::min(text.find_first_not_of(' '), text.size()));
+    return text;
+}
+
+Result setText(Editor& e, const Args& args)
+{
+    const Range range = markedRange(e);
+    const std::string text = trimmed(args.text("text"));
+    const bool there = !textAt(e.score(), range.staff, range.start).empty();
+    e.doc.score = withText(e.score(), range.staff, range.start, text);
+    return {true, !text.empty() ? "Text for " + e.score().staves[range.staff]->instrument.name + "." : there ? "Removed the text." : ""};
+}
+
+Result setBarText(Editor& e, const Args& args)
+{
+    const int bar = markedRange(e).start.bar;
+    BarInfo& info = e.doc.score.barInfo[bar];
+    const bool there = !info.text.empty();
+    info.text = trimmed(args.text("text"));
+    if (info.text.empty())
+        info.textLift = 0;
+    return {true, !info.text.empty() ? "Text for everybody at " + e.score().barName(bar) + "." : there ? "Removed the text." : ""};
 }
 
 Result setGraces(Editor& e, const Args& args)
@@ -1280,6 +1391,10 @@ Result clearMarks(Editor& e, const Args&)
     Score out = mapNotes(e.score(), range, [](Event& event, int, Moment) {
         event.articulations = 0;
         event.lifts.clear();
+        event.ornamentAbove.reset();
+        event.ornamentBelow.reset();
+        event.fingering.clear();
+        event.fingeringLift = 0;
         event.slurStart = false;
         event.slurEnd = false;
     });
@@ -1288,13 +1403,13 @@ Result clearMarks(Editor& e, const Args&)
         for (int bar = range.start.bar; bar <= lastBar; ++bar) {
             out = mapMarks(out, staff, bar, [&](std::vector<Mark>& marks) {
                 std::erase_if(marks, [&](const Mark& m) {
-                    return m.kind != Mark::Chord && Moment{bar, m.at} >= range.start && Moment{bar, m.at} < range.end;
+                    return m.kind != Mark::Chord && m.kind != Mark::Text && Moment{bar, m.at} >= range.start && Moment{bar, m.at} < range.end;
                 });
             });
         }
     }
     e.doc.score = std::move(out);
-    return {true, "Removed the dynamics, slurs, articulations and ornaments."};
+    return {true, "Removed the dynamics, lines, slurs and signs."};
 }
 
 Result setLyrics(Editor& e, const Args& args)
@@ -1302,7 +1417,10 @@ Result setLyrics(Editor& e, const Args& args)
     const Moment at = markedRange(e).start;
     const std::vector<std::string> syllables = syllablesOf(args.text("text"));
     const int staff = e.doc.selection ? e.doc.selection->staff : e.doc.staff;
-    LyricsWritten out = withLyrics(e.score(), staff, e.doc.voice, at, syllables);
+    const int verse = args.number("verse").value_or(1) - 1;
+    if (verse < 0 || verse >= mostVerses)
+        return Result::fail("There is room for " + std::to_string(mostVerses) + " verses.");
+    LyricsWritten out = withLyrics(e.score(), staff, e.doc.voice, at, syllables, verse);
     if (!syllables.empty() && out.left == int(syllables.size()))
         return Result::fail("There are no notes from here on to put the lyrics under.");
     e.doc.score = std::move(out.score);
@@ -1323,10 +1441,7 @@ Result setChords(Editor& e, const Args& args)
 auto setHeading(std::string Score::*which, const char* name)
 {
     return [which, name](Editor& e, const Args& args) {
-        std::string text = args.text("text");
-        while (!text.empty() && text.back() == ' ')
-            text.pop_back();
-        text.erase(0, std::min(text.find_first_not_of(' '), text.size()));
+        const std::string text = trimmed(args.text("text"));
         e.doc.score.*which = text;
         return Result{true, text.empty() ? std::string("Removed the ") + name + "." : std::string("Changed the ") + name + "."};
     };
@@ -1371,7 +1486,8 @@ Result toggleRehearsalMark(Editor& e, const Args&)
 
 constexpr std::pair<MarkRef::Kind, const char*> markKinds[] = {
     {MarkRef::Dynamic, "dynamic"}, {MarkRef::Hairpin, "hairpin"}, {MarkRef::Chord, "chord"}, {MarkRef::Lyric, "lyric"},
-    {MarkRef::Sign, "sign"}, {MarkRef::Tempo, "tempo"}, {MarkRef::Rehearsal, "rehearsal"}};
+    {MarkRef::Sign, "sign"}, {MarkRef::Tempo, "tempo"}, {MarkRef::Rehearsal, "rehearsal"},
+    {MarkRef::Ottava, "ottava"}, {MarkRef::Pedal, "pedal"}, {MarkRef::Text, "text"}, {MarkRef::Fingering, "fingering"}, {MarkRef::BarText, "barText"}};
 
 // A moment as `bar` and `offset`, or with another name in front of those.
 std::optional<Moment> momentArg(const Args& args, const std::string& bar, const std::string& offset)
@@ -1411,7 +1527,7 @@ void chooseMark(Editor& e, const MarkRef& mark)
 {
     if (!mark.forEverybody())
         e.doc.staff = mark.staff;
-    if (mark.kind == MarkRef::Lyric || mark.kind == MarkRef::Sign)
+    if (mark.kind == MarkRef::Lyric || mark.kind == MarkRef::Sign || mark.kind == MarkRef::Fingering)
         e.doc.voice = mark.voice;
     Moment at = mark.at;
     eventAt(e.score(), e.doc.staff, e.doc.voice, at, &at.offset);
@@ -1453,6 +1569,8 @@ Result nextMark(Editor& e, const Args& args)
 // Up and down in small steps.
 Result nudgeMark(Editor& e, const Args& args)
 {
+    if (!e.doc.mark->hasHeight())
+        return Result::fail("This sign stays at its note. Left and right move it to another one.");
     const int now = liftOf(e.score(), *e.doc.mark);
     const int lift = std::clamp(now + args.number("by").value_or(1), -mostLift, mostLift);
     if (lift == now)
@@ -1827,8 +1945,13 @@ CommandRegistry::CommandRegistry()
         {"key.set", "Key signature", K::Edit, setKey, false, P::Key, "key"},
         {"time.set", "Time signature", K::Edit, setTime, false, P::Time, "time"},
 
-        {"mark.articulation", "Articulation", K::Edit, markArticulation, false, P::None, "", noNoteInRange},
-        {"mark.ornament", "Ornament", K::Edit, markOrnament, false, P::None, "", noNoteInRange},
+        {"mark.articulation", "Articulation", K::Edit, markSign("sign"), false, P::None, "", noNoteInRange},
+        {"mark.ornament", "Ornament", K::Edit, markSign("ornament"), false, P::None, "", noNoteInRange},
+        {"ornament.accidental", "Accidental on an ornament", K::Edit, markOrnamentAccidental, false, P::None, "", noNoteInRange},
+        {"mark.line", "8va line or pedal", K::Edit, markLine, false, P::None, "", noPlace},
+        {"fingering.set", "Fingering", K::Edit, setFingerings, false, P::Fingering, "text", noNoteInRange},
+        {"text.set", "Text above this staff", K::Edit, setText, false, P::Text, "text", noPlace},
+        {"text.all", "Text for everybody", K::Edit, setBarText, false, P::BarText, "text", noPlace},
         {"grace.set", "Grace notes", K::Edit, setGraces, false, P::Graces, "text", noNote},
         {"grace.slash", "Slash through grace notes", K::Edit, toggleSlash, false, P::None, "", noNoteInRange},
         {"clef.set", "Clef", K::Edit, setClef},
@@ -1941,6 +2064,8 @@ const Command* CommandRegistry::forMark(const Editor& editor, std::string_view i
         args = {{"by", std::to_string(std::abs(steps) >= 7 ? (steps > 0 ? 4 : -4) : steps)}};
         return find("mark.nudge");
     }
+    if (const MarkRef& mark = *editor.doc.mark; id == "note.accidental" && mark.kind == MarkRef::Sign && mark.sign & ornaments)
+        return find("ornament.accidental");
     if (id == "cursor.note" && !args.has("extend"))
         return find("mark.shift");
     if (id == "music.delete" && args.has("else")) {
@@ -1963,7 +2088,8 @@ Result CommandRegistry::execute(Editor& editor, std::string_view id, const Args&
     }
     // Anything else lets go of the marking. The view and playback leave it alone.
     const auto letGo = [&] {
-        static constexpr std::string_view about[] = {"mark.next", "mark.select", "mark.place", "mark.nudge", "mark.shift", "mark.reset"};
+        static constexpr std::string_view about[] = {"mark.next", "mark.select", "mark.place", "mark.nudge", "mark.shift", "mark.reset",
+                                                     "ornament.accidental"};
         if (command->kind != CommandKind::App && std::ranges::find(about, id) == std::end(about))
             editor.doc.mark.reset();
         else if (editor.doc.mark && !markExists(editor.score(), *editor.doc.mark))
@@ -2027,6 +2153,8 @@ std::vector<int> sendTargets(const Editor& editor, const std::string& filter)
     return out;
 }
 
+Range rangeForMarks(const Editor& editor) { return markedRange(editor); }
+
 std::string promptStart(const Editor& editor, PromptKind kind)
 {
     const Moment at = editor.currentMoment();
@@ -2037,10 +2165,10 @@ std::string promptStart(const Editor& editor, PromptKind kind)
         return score.composer;
     if (at.bar >= score.barCount() && kind != PromptKind::Pickup)
         return {};
-    if (kind == PromptKind::Lyrics)
-        return lyricsFrom(score, editor.doc.staff, editor.doc.voice, at);
-    if (kind == PromptKind::Chords)
-        return chordAt(score, editor.doc.staff, at);
+    if (kind == PromptKind::Text)
+        return textAt(score, markedRange(editor).staff, markedRange(editor).start);
+    if (kind == PromptKind::BarText)
+        return score.barInfo[markedRange(editor).start.bar].text;
     if (kind == PromptKind::Graces)
         return gracesAt(score, editor.doc.staff, editor.doc.voice, at);
     if (kind == PromptKind::Ending)
@@ -2052,8 +2180,8 @@ std::string promptStart(const Editor& editor, PromptKind kind)
         const Fraction length = first.length();
         return beats.den() == 1 ? std::to_string(beats.num()) : std::to_string(length.num()) + "/" + std::to_string(length.den());
     }
-    if (kind == PromptKind::Tempo && score.barInfo[at.bar].tempo > 0) {
-        const BarInfo& info = score.barInfo[at.bar];
+    if (kind == PromptKind::Tempo && score.barInfo[markedRange(editor).start.bar].tempo > 0) {
+        const BarInfo& info = score.barInfo[markedRange(editor).start.bar];
         return (info.tempoText.empty() ? "" : info.tempoText + " ") + std::to_string(std::lround(info.tempo));
     }
     return {};

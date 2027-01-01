@@ -102,7 +102,7 @@ std::optional<Point> ScoreView::toLayout(QPointF position) const
 
 void ScoreView::updateLayout()
 {
-    const Score& score = m_controller->editor().score();
+    const Score score = m_controller->shownScore();
     const PrintScreen::Format format = m_controller->paper().scoreFormat();
     if (m_laidOut && m_laidOut->isSameVersion(score) && m_format == format)
         return;
@@ -126,6 +126,12 @@ void ScoreView::refresh()
         m_scoreId = id;
     }
     updateLayout();
+    const ScoreText* text = m_controller->input().typing();
+    m_typing.reset();
+    if (text && m_book.layout.pageHeight > 0) {
+        m_typing = text->isHeading() ? (text->kind() == PromptKind::Title ? layout().title : layout().composer) : layout().textPlace(text->mark());
+        m_typing->at.x += 5 * text->pastEnd();
+    }
     if (m_controller->playing()) {
         if (!m_playTimer.isActive())
             m_playTimer.start();
@@ -135,7 +141,10 @@ void ScoreView::refresh()
         const bool moved = !(m_shown.score && m_shown.score->isSameVersion(doc.score) && m_shown.staff == doc.staff
                              && m_shown.cursor == doc.cursor && m_shown.zoom == zoom);
         m_scroll = moved ? m_scroll : m_placed;
-        showPlace(layout().systemOf(std::min(doc.cursor.bar, doc.score.barCount() - 1)), doc.staff, layout().xAt(doc.cursor));
+        // While a text is typed, its place counts.
+        const Moment at = !text ? doc.cursor : text->isHeading() ? Moment{} : text->mark().at;
+        const int staff = !text ? doc.staff : text->isHeading() ? 0 : text->mark().staff;
+        showPlace(layout().systemOf(std::min(at.bar, doc.score.barCount() - 1)), staff, layout().xAt(at));
         if (moved) {
             m_placed = m_scroll;
             m_shown = {doc.staff, doc.cursor, doc.score, zoom};
@@ -210,6 +219,19 @@ void ScoreView::updatePlayMarker()
         return;
     m_playMarker = marker;
     Q_EMIT playMarkerChanged();
+}
+
+QRectF ScoreView::typingArea() const
+{
+    const ScoreText* text = m_controller ? m_controller->input().typing() : nullptr;
+    if (!text || !m_typing)
+        return {};
+    const QPointF at = toItem(m_typing->at);
+    const double size = m_typing->size * space();
+    QRectF out(at.x(), at.y() - size, 0, size * 1.3);
+    if (const PlacedMark* mark = text->isHeading() || text->pastEnd() ? nullptr : layout().placedMark(text->mark()))
+        out = QRectF(toItem({mark->left, mark->top}), toItem({mark->right, mark->bottom}));
+    return out;
 }
 
 QRectF ScoreView::cursorArea() const
@@ -392,8 +414,15 @@ void ScoreView::placeCursor(QPointF position, bool extend)
 
 void ScoreView::mousePressEvent(QMouseEvent* event)
 {
-    if (!m_controller || m_controller->asking() || m_controller->overlay() != Controller::NoOverlay)
+    if (!m_controller || (m_controller->asking() && !m_controller->typing()) || m_controller->overlay() != Controller::NoOverlay)
         return;
+    if (m_controller->typing()) {
+        // A click next to the text is done with it, and only that, because the music can move.
+        m_controller->finishTyping();
+        m_pressed = {};
+        m_dragging = false;
+        return;
+    }
     forceActiveFocus();
     m_pressed = event->position();
     m_dragging = false;
@@ -427,7 +456,7 @@ void ScoreView::mousePressEvent(QMouseEvent* event)
 
 void ScoreView::mouseMoveEvent(QMouseEvent* event)
 {
-    if (!m_controller || m_controller->writing() || m_controller->asking())
+    if (!m_controller || m_controller->writing() || m_controller->asking() || m_pressed.isNull())
         return;
     // A click can scroll the score, so a small movement must not count as a drag to somewhere else.
     if ((event->position() - m_pressed).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())

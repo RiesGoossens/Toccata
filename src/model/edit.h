@@ -27,17 +27,23 @@ struct Written {
     Moment end; // where the new note stops
 };
 // Writes a note, chord or rest as it is typed. Inside a triplet it becomes part of the triplet.
-// With `triplet`, elsewhere, it starts a new one that has room for three of its kind; nullopt if
-// that does not fit in the bar.
+// With `tuplet` 3 or 5, elsewhere, it starts a new triplet or quintuplet that has room for so many of its
+// kind; nullopt if that does not fit in the bar. 0 is a normal note.
 std::optional<Written> writeNote(const Score& score, int staff, int voice, Moment at, Duration duration,
-                                 bool triplet, const std::vector<NewNote>& notes);
+                                 int tuplet, const std::vector<NewNote>& notes);
+
+// When a note is cut in two: what the part after the cut keeps, without IDs, and the part before it, tied
+// to the rest.
+Event continuation(Event event);
+Event beginning(Event event);
 
 // Gives the event at a moment another length. It keeps its notes, articulations and lyric.
 Score withLength(const Score& score, int staff, int voice, Moment at, Duration duration);
 
 // Turns a note into the first of a triplet that is as long as the note was, or a triplet back into
-// one note. nullopt if there is no note value for it.
-std::optional<Score> toggleTriplet(const Score& score, int staff, int voice, Moment at);
+// one note. The same for a quintuplet, with 5 notes; a group of another size changes to this one.
+// nullopt if there is no note value for it.
+std::optional<Score> toggleTriplet(const Score& score, int staff, int voice, Moment at, int notes = 3);
 
 // The range made long enough to hold only whole triplets, because part of one cannot be copied.
 Range wholeTriplets(const Score& score, Range range);

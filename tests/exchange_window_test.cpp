@@ -189,14 +189,14 @@ TEST_CASE("MusicXML out and in by keyboard alone", "[exchange]")
 
     // What could not be taken over is told.
     QByteArray other = before;
-    other.replace("<type>quarter</type>", "<type>quarter</type><notations><arpeggiate/></notations>");
+    other.replace("<type>quarter</type>", "<type>quarter</type><notations><non-arpeggiate type=\"top\"/></notations>");
     QFile file(folder.filePath(QStringLiteral("Other.xml")));
     REQUIRE(file.open(QIODevice::WriteOnly));
     file.write(other);
     file.close();
     wanted = file.fileName();
     app.keys.press(Qt::Key_O, Qt::ControlModifier);
-    CHECK(app.c().choice().value(QStringLiteral("text")).toString().contains("arpeggios"));
+    CHECK(app.c().choice().value(QStringLiteral("text")).toString().contains("brackets beside chords"));
     QTest::qWait(50);
     save(app.window.window(), "33-imported.png");
     app.keys.enter();

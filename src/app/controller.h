@@ -49,6 +49,8 @@ class Controller : public QObject, private FileActions, private WindowActions {
     Q_PROPERTY(QVariantList hints READ hints NOTIFY changed)
     Q_PROPERTY(bool asking READ asking NOTIFY changed)
     Q_PROPERTY(bool askingForChoice READ askingForChoice NOTIFY changed)
+    // The text is typed in the score itself, and not in a window.
+    Q_PROPERTY(bool typing READ typing NOTIFY changed)
     Q_PROPERTY(QString startText READ startText NOTIFY changed)
     Q_PROPERTY(QString question READ question NOTIFY changed)
     Q_PROPERTY(Overlay overlay READ overlay NOTIFY changed)
@@ -121,6 +123,16 @@ public:
     void showDrag(const QString& text);
     QVariantList hints() const;
     bool asking() const { return m_input.prompt() != PromptKind::None; }
+    bool typing() const { return m_input.typing(); }
+    const InputEngine& input() const { return m_input; }
+    // The word in the text field.
+    Q_INVOKABLE QString typedWord() const { return m_input.typing() ? QString::fromStdString(m_input.typing()->word()) : QString(); }
+    Q_INVOKABLE void typeText(const QString& text);
+    Q_INVOKABLE bool moveTyping(int by); // to another word
+    Q_INVOKABLE void typeVerse(int by);
+    Q_INVOKABLE void finishTyping();
+    // The score with the text that is being typed.
+    Score shownScore() const { return m_input.preview(); }
     // The answer is one of choices().
     bool askingForChoice() const { return m_input.prompt() == PromptKind::SendTo || m_input.prompt() == PromptKind::Instrument; }
     // What the answer is now, to be corrected.
@@ -232,6 +244,8 @@ public:
 
 Q_SIGNALS:
     void changed();
+    // The text field has to show another word. `back` if it came from the right.
+    void wordChanged(bool back);
     void positionTextChanged();
     void startItemsChanged();
     void newsChanged();
@@ -308,7 +322,7 @@ private:
     int tabWithFile(const QString& path) const;
     void show(int tab);
     void remove(int tab);
-    bool waits() const { return m_choice || m_overlay != NoOverlay || asking(); }
+    bool waits() const { return m_choice || m_overlay != NoOverlay || (asking() && !typing()); }
     // Puts the score that is shown aside, for another one.
     void putAside();
 

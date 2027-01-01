@@ -13,13 +13,22 @@ struct Piece {
     Fraction length;
     Event event = {};                 // ID 0 = needs a new one; a triplet has only its ID here
     std::optional<Duration> duration = {}; // set when the piece is an untouched event
-    // The notes of a triplet, measured as they are written, from 0. Two thirds of that is the real time.
+    // The notes of a triplet, measured as they are written, from 0. ratio() of that is the real time.
     std::vector<Piece> inner = {};
 
     Fraction end() const { return start + length; }
+    Fraction ratio() const { return {normalCount(event.tupletNotes), event.tupletNotes}; }
 };
 
-const Fraction tripletRatio(2, 3);
+// The place of a group of notes, which has only an ID and the number of its notes.
+Event groupEvent(int notes, Id id = 0)
+{
+    Event event;
+    event.id = id;
+    event.tupletNotes = notes;
+    return event;
+}
+
 const Fraction finest(1, 64);
 
 Fraction roundedDown(Fraction t)
@@ -50,29 +59,8 @@ void sortNotes(Event& event)
         sort(grace.notes);
 }
 
-// What the part after a cut keeps: the notes and where they are tied to.
-Event continuation(Event event)
-{
-    event.id = 0;
-    for (Note& note : event.notes)
-        note.id = 0;
-    event.articulations = 0;
-    event.lifts.clear();
-    event.slurStart = false;
-    event.lyric.clear();
-    event.lyricLift = 0;
-    event.graces.clear();
-    return event;
-}
-
-// What the part before a cut keeps. It is tied to the rest.
-Event beginning(Event event)
-{
-    for (Note& note : event.notes)
-        note.tiedToNext = true;
-    event.slurEnd = false;
-    return event;
-}
+// The signs that belong to the end of a note.
+constexpr unsigned atTheEnd = breaths | Glissando;
 
 // Splits a length into note values that line up with the beat.
 std::vector<Duration> splitOnBeat(Fraction start, Fraction length, const BarInfo& info)
@@ -120,8 +108,7 @@ std::vector<Piece> piecesOf(const Voice& voice, Fraction barLength)
     for (const Event& event : voice.events) {
         if (event.triplet) {
             if (out.empty() || out.back().inner.empty() || out.back().event.id != event.triplet) {
-                out.push_back({t, 0});
-                out.back().event.id = event.triplet;
+                out.push_back({t, 0, groupEvent(event.tupletNotes, event.triplet)});
             }
             Piece& triplet = out.back();
             const Fraction at = triplet.inner.empty() ? Fraction(0) : triplet.inner.back().end();
@@ -136,7 +123,7 @@ std::vector<Piece> piecesOf(const Voice& voice, Fraction barLength)
 }
 
 // Turns a note or rest into events.
-void render(std::vector<Event>& out, const Piece& piece, const BarInfo& info, Id triplet, Id& nextId)
+void render(std::vector<Event>& out, const Piece& piece, const BarInfo& info, Id triplet, int tupletNotes, Id& nextId)
 {
     std::vector<Duration> parts;
     const auto single = piece.duration ? piece.duration : Duration::fromLength(piece.length);
@@ -152,6 +139,7 @@ void render(std::vector<Event>& out, const Piece& piece, const BarInfo& info, Id
             event = Event{event.id, {}, {}};
         event.duration = parts[i];
         event.triplet = triplet;
+        event.tupletNotes = tupletNotes;
         if (event.id == 0)
             event.id = nextId++;
         for (Note& note : event.notes) {
@@ -175,12 +163,12 @@ Voice voiceFrom(const std::vector<Piece>& pieces, const BarInfo& info, Id& nextI
         return voice;
     for (const Piece& piece : pieces) {
         if (piece.inner.empty()) {
-            render(voice.events, piece, info, 0, nextId);
+            render(voice.events, piece, info, 0, 3, nextId);
             continue;
         }
         const Id triplet = piece.event.id ? piece.event.id : nextId++;
         for (const Piece& part : piece.inner)
-            render(voice.events, part, BarInfo{}, triplet, nextId);
+            render(voice.events, part, BarInfo{}, triplet, piece.event.tupletNotes, nextId);
     }
     return voice;
 }
@@ -190,8 +178,8 @@ std::vector<Piece> withoutTriplet(const Piece& triplet)
 {
     std::vector<Piece> out;
     for (const Piece& part : triplet.inner) {
-        const Fraction start = roundedDown(part.start * tripletRatio);
-        const Fraction end = roundedDown(part.end() * tripletRatio);
+        const Fraction start = roundedDown(part.start * triplet.ratio());
+        const Fraction end = roundedDown(part.end() * triplet.ratio());
         if (end > start)
             out.push_back({triplet.start + start, end - start, part.event});
     }
@@ -223,7 +211,7 @@ std::pair<std::vector<Piece>, std::vector<Piece>> split(const Piece& piece, Frac
         }
         return halves;
     };
-    const Fraction written = length / tripletRatio;
+    const Fraction written = length / piece.ratio();
     if (!written.isMultipleOf(finest))
         return cut(withoutTriplet(piece), piece.start + length);
     auto [before, after] = cut(piece.inner, written);
@@ -417,7 +405,7 @@ struct InTriplet {
     Fraction at;
 
     Piece& triplet() { return pieces[index]; }
-    Fraction written() const { return pieces[index].length / tripletRatio; }
+    Fraction written() const { return pieces[index].length / pieces[index].ratio(); }
 };
 
 std::optional<InTriplet> findTriplet(const Score& score, int staff, int voice, Moment at)
@@ -429,7 +417,7 @@ std::optional<InTriplet> findTriplet(const Score& score, int staff, int voice, M
     out.pieces = piecesAt(score, staff, voice, at.bar);
     while (out.triplet().start != place->first)
         ++out.index;
-    out.at = roundedDown((at.offset - place->first) / tripletRatio);
+    out.at = roundedDown((at.offset - place->first) / out.triplet().ratio());
     return out;
 }
 
@@ -496,7 +484,9 @@ std::vector<Piece> collect(const Score& from, int staff, int voice, Moment start
                 Piece* last = out.empty() ? nullptr : &out.back();
                 const bool same = join && first && last && last->inner.empty() && piece.inner.empty()
                     && !piece.event.isRest() && last->event.notes.size() == piece.event.notes.size()
-                    && !piece.event.slurStart && piece.event.lyric.empty() && !piece.event.articulations && piece.event.graces.empty()
+                    && !piece.event.slurStart && piece.event.verseCount() == 0 && piece.event.fingering.empty() && piece.event.graces.empty()
+                    && !(piece.event.articulations & ~(tremolos | atTheEnd)) && !(last->event.articulations & atTheEnd)
+                    && (piece.event.articulations & tremolos) == (last->event.articulations & tremolos)
                     && std::ranges::equal(last->event.notes, piece.event.notes, [](const Note& a, const Note& b) {
                            return a.tiedToNext && a.content == b.content;
                        });
@@ -506,6 +496,8 @@ std::vector<Piece> collect(const Score& from, int staff, int voice, Moment start
                     last->duration.reset();
                     last->event.notes = piece.event.notes;
                     last->event.slurEnd = piece.event.slurEnd;
+                    last->event.articulations |= piece.event.articulations;
+                    last->event.lifts.merge(piece.event.lifts);
                 } else {
                     out.push_back(std::move(piece));
                 }
@@ -533,7 +525,7 @@ std::vector<Mark> marksIn(const Score& score, int staff, Moment start, Moment en
             if (at < start || at >= end)
                 continue;
             mark.at = distance(score, start, at);
-            if (mark.isHairpin())
+            if (mark.hasLength())
                 mark.length = std::min(mark.length, distance(score, at, end));
             out.push_back(std::move(mark));
         }
@@ -660,7 +652,7 @@ void clearInTriplet(Score& score, int staff, int voice, int bar, Fraction start,
     InTriplet in = *findTriplet(score, staff, voice, {bar, start});
     const Fraction from = in.triplet().start;
     for (Piece& part : in.triplet().inner) {
-        const Fraction at = from + part.start * tripletRatio;
+        const Fraction at = from + part.start * in.triplet().ratio();
         if (at >= start && at < end)
             part = Piece{part.start, part.length, {}, part.duration};
     }
@@ -668,6 +660,35 @@ void clearInTriplet(Score& score, int staff, int voice, int bar, Fraction start,
 }
 
 } // namespace
+
+Event continuation(Event event)
+{
+    event.id = 0;
+    for (Note& note : event.notes)
+        note.id = 0;
+    event.articulations &= tremolos | atTheEnd;
+    std::erase_if(event.lifts, [&](const auto& lift) { return !(event.articulations & lift.first); });
+    event.slurStart = false;
+    event.lyric.clear();
+    event.lyricLift = 0;
+    event.verses.clear();
+    event.fingering.clear();
+    event.fingeringLift = 0;
+    event.ornamentAbove.reset();
+    event.ornamentBelow.reset();
+    event.graces.clear();
+    return event;
+}
+
+Event beginning(Event event)
+{
+    for (Note& note : event.notes)
+        note.tiedToNext = true;
+    event.slurEnd = false;
+    event.articulations &= ~atTheEnd;
+    std::erase_if(event.lifts, [](const auto& lift) { return lift.first & atTheEnd; });
+    return event;
+}
 
 Score withBarCount(const Score& score, int count)
 {
@@ -694,7 +715,7 @@ Score writeEvent(const Score& score, int staff, int voice, Moment at, Fraction l
 }
 
 std::optional<Written> writeNote(const Score& score, int staff, int voice, Moment at, Duration duration,
-                                 bool triplet, const std::vector<NewNote>& notes)
+                                 int tuplet, const std::vector<NewNote>& notes)
 {
     Written out{withBarCount(score, at.bar + 1), at};
     const auto finish = [&] {
@@ -703,18 +724,19 @@ std::optional<Written> writeNote(const Score& score, int staff, int voice, Momen
     };
     Event event = newEvent(notes);
     Fraction length = writable(duration.length());
-    const Fraction room = Duration{duration.value, 0}.length() * Fraction(2); // three of them
+    const Fraction ratio = tuplet ? Fraction(normalCount(tuplet), tuplet) : Fraction(1);
+    const Fraction room = Duration{duration.value, 0}.length() * Fraction(tuplet ? normalCount(tuplet) : 1);
     if (const auto in = findTriplet(out.score, staff, voice, at)) {
         const Piece& old = in->pieces[in->index];
         const bool atStart = in->at == Fraction(0);
         // At the start of one, a triplet of another size or a normal note takes its place.
-        if (!atStart || (triplet && old.length == room)) {
+        if (!atStart || (tuplet == old.event.tupletNotes && old.length == room)) {
             const Fraction part = std::min(length, in->written() - in->at);
             const Moment next = advance(out.score, {at.bar, old.start}, old.length);
-            length = triplet ? length - part : Fraction(0); // a normal note stops here
+            length = tuplet == old.event.tupletNotes ? length - part : Fraction(0); // another note stops here
             writeInTriplet(out.score, staff, voice, at.bar, *in, part,
                            length > Fraction(0) ? beginning(event) : event);
-            out.end = advance(out.score, at, part * tripletRatio);
+            out.end = advance(out.score, at, part * old.ratio());
             if (length == Fraction(0))
                 return finish();
             // The rest of it starts the next triplet.
@@ -723,7 +745,7 @@ std::optional<Written> writeNote(const Score& score, int staff, int voice, Momen
             out.score = withBarCount(out.score, next.bar + 1);
         }
     }
-    if (!triplet) {
+    if (!tuplet) {
         write(out.score, staff, voice, at, {0, length, std::move(event)});
         out.end = advance(out.score, at, length);
         return finish();
@@ -734,14 +756,14 @@ std::optional<Written> writeNote(const Score& score, int staff, int voice, Momen
     Fraction whole = room;
     while (whole > left)
         whole = whole / Fraction(2);
-    const Fraction written = whole / tripletRatio;
+    const Fraction written = whole / ratio;
     if (written < length || !written.isMultipleOf(finest))
         return std::nullopt;
     std::vector<Piece> inner{{0, length, std::move(event)}};
     if (written > length)
         inner.push_back({length, written - length});
-    write(out.score, staff, voice, start, {0, whole, {}, {}, std::move(inner)});
-    out.end = advance(out.score, start, length * tripletRatio);
+    write(out.score, staff, voice, start, {0, whole, groupEvent(tuplet), {}, std::move(inner)});
+    out.end = advance(out.score, start, length * ratio);
     return finish();
 }
 
@@ -761,28 +783,35 @@ Score withLength(const Score& score, int staff, int voice, Moment at, Duration d
     return out;
 }
 
-std::optional<Score> toggleTriplet(const Score& score, int staff, int voice, Moment at)
+std::optional<Score> toggleTriplet(const Score& score, int staff, int voice, Moment at, int notes)
 {
     Score out = score;
     if (auto in = findTriplet(score, staff, voice, at)) {
         Piece& triplet = in->triplet();
+        const Moment start{at.bar, triplet.start};
+        const int old = triplet.event.tupletNotes;
         Event first = triplet.inner.front().event;
         for (Note& note : first.notes)
             note.tiedToNext = false;
         triplet = Piece{triplet.start, triplet.length, std::move(first)};
         setVoice(out, staff, voice, at.bar, in->pieces);
         repair(out, staff, voice, at.bar - 1, at.bar);
-        return out;
+        return old == notes ? std::optional(out) : toggleTriplet(out, staff, voice, start, notes);
     }
     const Event* event = eventAt(score, staff, voice, at);
-    if (!event || event->duration.dots || event->duration.value >= NoteValue::SixtyFourth)
+    if (!event || event->duration.dots)
         return std::nullopt;
     const Fraction length = event->length();
-    const Fraction third = length / Fraction(2);
+    const Fraction part = length / Fraction(normalCount(notes)); // one of the new notes, as written
+    if (part < finest)
+        return std::nullopt;
     Event first = *event;
     for (Note& note : first.notes)
         note.tiedToNext = false;
-    write(out, staff, voice, at, {0, length, {}, {}, {{0, third, std::move(first)}, {third, third}, {third * Fraction(2), third}}});
+    std::vector<Piece> inner{{0, part, std::move(first)}};
+    for (int i = 1; i < notes; ++i)
+        inner.push_back({part * Fraction(i), part});
+    write(out, staff, voice, at, {0, length, groupEvent(notes), {}, std::move(inner)});
     repair(out, staff, voice, at.bar - 1, at.bar);
     return out;
 }
@@ -930,6 +959,8 @@ Score removeBars(const Score& score, int first, int end)
         info.tempoLift = old.tempoLift;
         info.rehearsal = old.rehearsal;
         info.rehearsalLift = old.rehearsalLift;
+        info.text = old.text;
+        info.textLift = old.textLift;
         return one;
     }
     if (first >= end)
@@ -1019,6 +1050,11 @@ Score withTime(const Score& score, int first, int end, int beats, int beatUnit)
             info.rehearsal = true;
             info.rehearsalLift = old.rehearsalLift;
         }
+        if (!old.text.empty()) {
+            if (info.text.empty())
+                info.textLift = old.textLift;
+            info.text += (info.text.empty() ? "" : " ") + old.text;
+        }
         info.repeatStart = info.repeatStart || old.repeatStart;
         info.signs |= old.signs & unsigned(Segno | Coda);
         // What stands at the end of a bar goes to the bar that this moment is in the end of.
@@ -1097,12 +1133,18 @@ std::optional<Score> withPickup(const Score& score, Fraction length)
             const std::string text = info.tempoText;
             const bool rehearsal = info.rehearsal;
             const int lift = info.rehearsalLift;
+            const std::string words = info.text;
+            const int textLift = info.textLift;
             out = removeBars(out, 0, 1);
             if (out.barInfo[0].tempoText.empty())
                 out.barInfo[0].tempoText = text;
             if (rehearsal && !out.barInfo[0].rehearsal) {
                 out.barInfo[0].rehearsal = true;
                 out.barInfo[0].rehearsalLift = lift;
+            }
+            if (!words.empty() && out.barInfo[0].text.empty()) {
+                out.barInfo[0].text = words;
+                out.barInfo[0].textLift = textLift;
             }
             return out;
         }

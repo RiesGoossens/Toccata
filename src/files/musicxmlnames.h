@@ -14,6 +14,9 @@ inline constexpr const char* valueNames[] = {"whole", "half", "quarter", "eighth
 inline constexpr std::pair<Articulation, const char*> ornamentNames[] = {{Trill, "trill-mark"}, {Turn, "turn"}, {InvertedTurn, "inverted-turn"},
     {Mordent, "mordent"}, {ShortTrill, "inverted-mordent"}};
 
+inline constexpr std::pair<Articulation, const char*> technicalNames[] = {{DownBow, "down-bow"}, {UpBow, "up-bow"}, {Harmonic, "harmonic"},
+    {Stopped, "stopped"}, {SnapPizzicato, "snap-pizzicato"}};
+
 // What follows the root in a chord symbol, and its name in MusicXML. The first of a name is the usual one.
 inline constexpr std::pair<const char*, const char*> chordKinds[] = {
     {"", "major"}, {"m", "minor"}, {"min", "minor"}, {"-", "minor"}, {"7", "dominant"}, {"maj7", "major-seventh"},

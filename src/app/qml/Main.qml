@@ -72,6 +72,8 @@ Window {
             startPage.forceActiveFocus()
         else if (app.page === Controller.NewScorePage)
             newScorePage.begin()
+        else if (app.typing)
+            scoreText.begin()
         else
             score.forceActiveFocus()
     }
@@ -85,6 +87,8 @@ Window {
 
     readonly property int page: app.page
     onPageChanged: focusFront()
+    readonly property bool typing: app.typing
+    onTypingChanged: if (!titleBar.isOpen()) focusFront()
     Component.onCompleted: focusFront()
 
     onClosing: close => close.accepted = app.readyToClose()
@@ -261,7 +265,7 @@ Window {
                     entry: root.app.groupBar[index]
                     icon: entry.icon
                     symbol: entry.symbol
-                    opens: true
+                    opens: root.width >= Theme.px(1300)
                     on: root.app.pendingText === entry.key
                     onClicked: on ? root.app.pressKey("Esc") : root.app.pressKey(entry.key)
                 }
@@ -305,6 +309,7 @@ Window {
             Accessible.name: qsTr("Score")
             Accessible.description: root.app.positionText
 
+            ScoreTextField { id: scoreText; app: root.app; score: score }
             Rectangle {
                 visible: root.app.playing
                 x: score.playMarker.x
@@ -351,14 +356,14 @@ Window {
                 spacing: Theme.px(14)
 
                 KeyCap {
-                    visible: root.app.pendingText !== ""
+                    visible: root.app.pendingText !== "" && !root.app.typing
                     text: root.app.pendingText
                 }
                 Text {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: root.app.pendingText !== "" ? root.app.pendingTitle : root.app.message
-                    color: root.app.pendingText === "" && root.app.messageIsError ? Theme.error : Theme.ink
+                    text: root.app.typing ? root.app.message || root.app.question : root.app.pendingText !== "" ? root.app.pendingTitle : root.app.message
+                    color: (root.app.typing || root.app.pendingText === "") && root.app.messageIsError ? Theme.error : Theme.ink
                     font.pixelSize: Theme.px(13)
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
@@ -435,7 +440,7 @@ Window {
         id: questionWindow
         app: root.app
         owner: root
-        wanted: root.app.asking
+        wanted: root.app.asking && !root.app.typing
         title: "Toccata"
         roomWidth: question.implicitWidth
         roomHeight: question.implicitHeight

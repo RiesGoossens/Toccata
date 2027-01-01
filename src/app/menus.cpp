@@ -37,6 +37,25 @@ std::vector<Item> dynamics()
     return out;
 }
 
+std::vector<Item> signs(std::initializer_list<const char*> kinds, const char* command = "mark.articulation")
+{
+    std::vector<Item> out;
+    for (const char* kind : kinds)
+        out.push_back(kind ? go(command, {{"kind", kind}}) : line);
+    return out;
+}
+
+std::vector<Item> ornamentItems()
+{
+    std::vector<Item> out = signs({"trill", "shortTrill", "mordent", "turn", "invertedTurn"}, "mark.ornament");
+    for (const char* side : {"", "below"}) {
+        out.push_back(line);
+        for (const char* alter : {"1", "-1", "0"})
+            out.push_back(go("ornament.accidental", *side ? Args{{"alter", alter}, {"side", side}} : Args{{"alter", alter}}));
+    }
+    return out;
+}
+
 std::vector<Item> clefs()
 {
     return {go("clef.set", {{"clef", "treble"}}, "Treble"), go("clef.set", {{"clef", "bass"}}, "Bass"), go("clef.set", {{"clef", "alto"}}, "Alto"),
@@ -76,11 +95,13 @@ const std::vector<Item>& menuTree()
                      sub("Articulations", {go("mark.articulation", {{"kind", "staccato"}}), go("mark.articulation", {{"kind", "tenuto"}}),
                                            go("mark.articulation", {{"kind", "accent"}}), go("mark.articulation", {{"kind", "marcato"}}),
                                            go("mark.articulation", {{"kind", "fermata"}})}),
-                     sub("Ornaments", {go("mark.ornament", {{"kind", "trill"}}), go("mark.ornament", {{"kind", "shortTrill"}}),
-                                       go("mark.ornament", {{"kind", "mordent"}}), go("mark.ornament", {{"kind", "turn"}}),
-                                       go("mark.ornament", {{"kind", "invertedTurn"}})}),
-                     go("grace.set", {}, "Grace notes"), go("grace.slash", {}, "Slash through grace notes"), go("mark.slur", {}, "Slur"), line, go("lyrics.set"), go("chords.set")}),
-        sub("F&ormat", {sub("Note length", lengths()), both("note.dot", "input.dot", {}, "Dot"), both("note.triplet", "input.triplet", {}, "Triplet"),
+                     sub("Ornaments", ornamentItems()),
+                     sub("Lines", signs({"8va", "8vb", "15ma", "15mb", nullptr, "pedal"}, "mark.line")),
+                     sub("Tremolo, arpeggio, glissando", signs({"tremolo1", "tremolo2", "tremolo3", nullptr, "arpeggio", "arpeggioUp", "arpeggioDown", nullptr, "glissando"})),
+                     sub("Breaths and techniques", signs({"breath", "caesura", nullptr, "downBow", "upBow", "harmonic", "stopped", "snapPizzicato"})),
+                     go("grace.set", {}, "Grace notes"), go("grace.slash", {}, "Slash through grace notes"), go("mark.slur", {}, "Slur"), line, go("lyrics.set"), go("lyrics.set", {{"verse", "2"}}), go("chords.set"), go("fingering.set"),
+                     go("text.set"), go("text.all")}),
+        sub("F&ormat", {sub("Note length", lengths()), both("note.dot", "input.dot", {}, "Dot"), both("note.triplet", "input.triplet", {}, "Triplet"), both("note.triplet", "input.triplet", {{"notes", "5"}}, "Quintuplet"),
                         both("note.tie", "note.enterTied", {}, "Tie"), both("note.makeRest", "note.rest", {}, "Rest"),
                         sub("Accidental", {both("note.accidental", "input.accidental", {{"alter", "-1"}}, "Flat"),
                                            both("note.accidental", "input.accidental", {{"alter", "0"}}, "Natural"),
@@ -254,12 +275,15 @@ QVariantList Controller::groupBar() const
         const auto binding = std::ranges::find_if(keymap.all(), [&](const Binding& b) { return b.what().mode == "any" && b.keys.starts_with(start + " "); });
         if (binding == keymap.all().end())
             continue;
-        const bool marks = binding->what().command.starts_with("mark.");
+        const auto has = [&](const char* command) {
+            return std::ranges::any_of(keymap.all(), [&](const Binding& b) { return b.keys.starts_with(start + " ") && b.what().command == command; });
+        };
+        const int symbol = has("mark.line") ? 0xE511 : has("mark.dynamic") ? 0xE52D : 0; // 8va, mf
         out.append(QVariantMap{{QStringLiteral("key"), QString::fromStdString(start)},
                                {QStringLiteral("keys"), QString::fromStdString(keysForDisplay(start))},
                                {QStringLiteral("title"), QString::fromStdString(label)},
-                               {QStringLiteral("symbol"), marks ? 0xE52D : 0}, // mf
-                               {QStringLiteral("icon"), marks ? QString() : QStringLiteral("repeats")}});
+                               {QStringLiteral("symbol"), symbol},
+                               {QStringLiteral("icon"), symbol ? QString() : QStringLiteral("repeats")}});
     }
     return out;
 }
@@ -299,9 +323,9 @@ Controller::Face Controller::faceOf(const toccata::Action& action) const
     if (c == "note.tie")
         return {0, note && note->tiedToNext};
     if (c == "input.triplet")
-        return {0, m_editor.inputTriplet};
+        return {0, m_editor.inputTuplet == action.args.number("notes").value_or(3)};
     if (c == "note.triplet")
-        return {0, event && event->triplet};
+        return {0, event && event->triplet && event->tupletNotes == action.args.number("notes").value_or(3)};
     return {};
 }
 

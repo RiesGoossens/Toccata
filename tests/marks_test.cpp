@@ -229,7 +229,7 @@ TEST_CASE("Moved markings are saved, and older files still open")
         CHECK(liftOf(back, mark) == liftOf(score, mark));
     }
     std::string text = writeScore(s.editor.score());
-    text.replace(text.find("\"version\": 4"), 12, "\"version\": 3");
+    text.replace(text.find("\"version\": 5"), 12, "\"version\": 3");
     CHECK(marksIn(readScore(text), {0, {0, 0}, {8, 0}}).size() == 5);
     text = writeScore(score);
     text.replace(text.find("Lift\":") + 6, 1, "99");

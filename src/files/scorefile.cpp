@@ -16,7 +16,7 @@ namespace {
 using Json = nlohmann::ordered_json;
 
 // Raise this when an older Toccata could misread the file.
-constexpr int currentVersion = 4;
+constexpr int currentVersion = 5;
 
 const char* const valueNames[] = {"1", "2", "4", "8", "16", "32", "64"};
 const std::pair<Clef, const char*> clefNames[] = {
@@ -24,10 +24,14 @@ const std::pair<Clef, const char*> clefNames[] = {
 
 const std::pair<Articulation, const char*> articulationNames[] = {
     {Staccato, "staccato"}, {Tenuto, "tenuto"}, {Accent, "accent"}, {Marcato, "marcato"}, {Fermata, "fermata"},
-    {Trill, "trill"}, {Turn, "turn"}, {InvertedTurn, "invertedTurn"}, {Mordent, "mordent"}, {ShortTrill, "shortTrill"}};
+    {Trill, "trill"}, {Turn, "turn"}, {InvertedTurn, "invertedTurn"}, {Mordent, "mordent"}, {ShortTrill, "shortTrill"},
+    {Tremolo1, "tremolo1"}, {Tremolo2, "tremolo2"}, {Tremolo3, "tremolo3"}, {Arpeggio, "arpeggio"}, {ArpeggioUp, "arpeggioUp"}, {ArpeggioDown, "arpeggioDown"},
+    {Glissando, "glissando"}, {BreathMark, "breath"}, {Caesura, "caesura"}, {DownBow, "downBow"}, {UpBow, "upBow"}, {Harmonic, "harmonic"},
+    {Stopped, "stopped"}, {SnapPizzicato, "snapPizzicato"}};
 const std::pair<Sign, const char*> signNames[] = {{Segno, "segno"}, {Coda, "coda"}, {ToCoda, "toCoda"}, {Fine, "fine"}};
 const std::pair<Mark::Kind, const char*> markNames[] = {{Mark::Chord, "chord"}, {Mark::Dynamic, "dynamic"},
-    {Mark::Crescendo, "crescendo"}, {Mark::Diminuendo, "diminuendo"}};
+    {Mark::Crescendo, "crescendo"}, {Mark::Diminuendo, "diminuendo"},
+    {Mark::Ottava, "octaveLine"}, {Mark::Pedal, "pedal"}, {Mark::Text, "text"}};
 
 [[noreturn]] void damaged(const std::string& what)
 {
@@ -74,6 +78,8 @@ Json toJson(const Voice& voice)
         }
         if (event.triplet)
             e["triplet"] = event.triplet;
+        if (event.triplet && event.tupletNotes != 3)
+            e["tupletNotes"] = event.tupletNotes;
         for (const auto& [articulation, name] : articulationNames) {
             if (event.articulations & articulation)
                 e["articulations"].push_back(name);
@@ -84,7 +90,17 @@ Json toJson(const Voice& voice)
             e["slurEnd"] = true;
         if (!event.lyric.empty())
             e["lyric"] = event.lyric;
-        if (event.lyricLift && !event.lyric.empty())
+        if (!event.verses.empty())
+            e["laterVerses"] = event.verses;
+        if (!event.fingering.empty())
+            e["fingering"] = event.fingering;
+        if (!event.fingering.empty() && event.fingeringLift)
+            e["fingeringLift"] = event.fingeringLift;
+        if (event.ornamentAbove)
+            e["ornamentAbove"] = *event.ornamentAbove;
+        if (event.ornamentBelow)
+            e["ornamentBelow"] = *event.ornamentBelow;
+        if (event.lyricLift && event.verseCount() > 0)
             e["lyricLift"] = event.lyricLift;
         for (const auto& [articulation, name] : articulationNames) {
             if (event.articulations & articulation && event.liftOf(articulation))
@@ -111,9 +127,9 @@ Json toJson(const Bar& bar)
     for (const Mark& mark : bar.marks) {
         const auto kind = std::ranges::find(markNames, mark.kind, &std::pair<Mark::Kind, const char*>::first);
         Json m{{"kind", kind->second}, {"at", toText(mark.at)}};
-        if (mark.isHairpin())
+        if (mark.hasLength())
             m["length"] = toText(mark.length);
-        else
+        if (!mark.text.empty())
             m["text"] = mark.text;
         if (mark.lift)
             m["lift"] = mark.lift;
@@ -138,6 +154,10 @@ Json toJson(const BarInfo& info)
         out["tempoLift"] = info.tempoLift;
     if (info.rehearsalLift)
         out["rehearsalLift"] = info.rehearsalLift;
+    if (!info.text.empty())
+        out["text"] = info.text;
+    if (!info.text.empty() && info.textLift)
+        out["textLift"] = info.textLift;
     if (info.shorter > Fraction(0))
         out["length"] = toText(info.shorter);
     if (info.pickup)
@@ -181,7 +201,7 @@ int integer(const Json& json, const char* name, int lowest, int highest)
     return int(n);
 }
 
-// Times are multiples of a 64th, or of a third of that because of triplets.
+// Times are multiples of a 64th, or of a third or a fifth of that because of triplets and quintuplets.
 Fraction time(const Json& json, const char* name)
 {
     const std::string text = json.at(name).get<std::string>();
@@ -192,8 +212,8 @@ Fraction time(const Json& json, const char* name)
     const auto first = std::from_chars(text.data(), end, num);
     check(slash != std::string::npos && first.ec == std::errc() && first.ptr == text.data() + slash, "a time is not valid");
     const auto second = std::from_chars(first.ptr + 1, end, den);
-    check(second.ec == std::errc() && second.ptr == end && num >= 0 && num <= INT32_MAX && den >= 1 && den <= 192
-              && Fraction(num, den).isMultipleOf({1, 192}),
+    check(second.ec == std::errc() && second.ptr == end && num >= 0 && num <= INT32_MAX && den >= 1 && den <= 960
+              && Fraction(num, den).isMultipleOf({1, 960}),
           "a time is not valid");
     return {num, den};
 }
@@ -227,6 +247,8 @@ public:
                 info.rehearsal = bar.value("rehearsalMark", false);
                 info.tempoLift = readLift(bar, "tempoLift");
                 info.rehearsalLift = readLift(bar, "rehearsalLift");
+                info.text = bar.value("text", "");
+                info.textLift = info.text.empty() ? 0 : readLift(bar, "textLift");
             } else if (isFirst) {
                 info.tempo = file.at("tempo").get<double>();
             }
@@ -380,12 +402,13 @@ private:
             check(kind != std::end(markNames), "a marking is not known");
             Mark mark{kind->first, time(m, "at")};
             check(mark.at < barLength, "a marking is outside its bar");
-            if (mark.isHairpin())
+            if (mark.hasLength())
                 mark.length = time(m, "length");
-            else
+            if (!mark.hasLength() || mark.kind == Mark::Ottava)
                 mark.text = m.at("text").get<std::string>();
+            check(mark.kind != Mark::Ottava || octavesOf(mark.text) != 0, "an octave line is not known");
             mark.lift = readLift(m, "lift");
-            check(mark.isHairpin() ? mark.length > Fraction(0) : !mark.text.empty(), "a marking is empty");
+            check(mark.hasLength() ? mark.length > Fraction(0) : !mark.text.empty(), "a marking is empty");
             out.push_back(std::move(mark));
         }
         std::ranges::stable_sort(out, {}, [](const Mark& m) { return std::pair(m.at, int(m.kind)); });
@@ -397,6 +420,7 @@ private:
         Voice voice;
         Fraction total;
         Id triplet = 0;
+        int tupletNotes = 3;
         Fraction tripletLength;
         const auto endTriplet = [&] {
             check(tripletLength.isMultipleOf({1, 64}), where + " has a triplet that is not complete");
@@ -419,12 +443,17 @@ private:
                 event.notes = readNotes(e.at("notes"), where);
             if (e.contains("triplet"))
                 event.triplet = e.at("triplet").get<Id>();
+            if (e.contains("tupletNotes"))
+                event.tupletNotes = integer(e, "tupletNotes", 3, 5);
+            check(event.tupletNotes != 4 && (event.triplet || event.tupletNotes == 3), where + " has an unknown group of notes");
             if (event.triplet != triplet) {
                 endTriplet();
                 triplet = event.triplet;
                 if (triplet)
                     useId(triplet);
+                tupletNotes = event.tupletNotes;
             }
+            check(event.tupletNotes == tupletNotes, where + " has an unknown group of notes");
             if (triplet)
                 tripletLength += event.length();
             if (!event.isRest()) {
@@ -436,7 +465,8 @@ private:
                         event.articulations |= known->first;
                     }
                 }
-                check(std::popcount(event.articulations & ornaments) <= 1, where + " has a note with two ornaments");
+                for (const auto& [sign, name] : articulationNames)
+                    check(!(event.articulations & sign) || (event.articulations & groupOf(sign)) == sign, where + " has a note with two signs of one kind");
                 if (e.contains("graceNotes")) {
                     for (const Json& g : e.at("graceNotes")) {
                         const auto graceValue = std::ranges::find(valueNames, g.at("length").get<std::string>());
@@ -448,10 +478,22 @@ private:
                 event.slurStart = e.value("slurStart", false);
                 event.slurEnd = e.value("slurEnd", false);
                 event.lyric = e.value("lyric", "");
-                event.lyricLift = readLift(e, "lyricLift");
+                if (e.contains("laterVerses")) {
+                    int verse = 1;
+                    check(e.at("laterVerses").size() < size_t(mostVerses), where + " has too many verses");
+                    for (const Json& v : e.at("laterVerses"))
+                        event.setLyric(verse++, v.get<std::string>());
+                }
+                event.lyricLift = event.verseCount() > 0 ? readLift(e, "lyricLift") : 0;
+                event.fingering = e.value("fingering", "");
+                event.fingeringLift = event.fingering.empty() ? 0 : readLift(e, "fingeringLift");
+                if (e.contains("ornamentAbove") && event.articulations & ornaments)
+                    event.ornamentAbove = integer(e, "ornamentAbove", -1, 1);
+                if (e.contains("ornamentBelow") && event.articulations & ornaments)
+                    event.ornamentBelow = integer(e, "ornamentBelow", -1, 1);
                 if (e.contains("lifts")) {
                     for (const auto& [articulation, name] : articulationNames) {
-                        if (event.articulations & articulation)
+                        if (event.articulations & articulation & ~fixedSigns)
                             event.setLift(articulation, readLift(e.at("lifts"), name));
                     }
                 }

@@ -11,8 +11,8 @@
 | 7 | **Several scores and more notation:** score tabs, repeats, pickup bars, clef changes, grace notes and ornaments | Done, version 0.7.0 |
 | 8 | **Polish before 1.0:** a clean bottom line, keys on the buttons, new icons, a switch for Edit and Write | Done, version 0.8.0 |
 | 1.0 | **Installer and releases** (below) | Done, version 1.0.0 |
-| 1.1 | **New score fonts and marks that snap** (below) | In progress |
-| 1.2 | **Missing signs and text in the score** (below) | |
+| 1.1 | **New score fonts and marks that snap** (below) | Done, version 1.1.0 |
+| 1.2 | **Missing signs and text in the score** (below) | Done, version 1.2.0 |
 | 1.3 | **Better sounds:** your own SoundFonts, and a free orchestra to download (below) | |
 | 1.4 | **Faster writing:** MIDI keyboard, editing several places at once, templates, tabs that you can drag, and small wishes (below) | |
 | 1.5 | **Linked parts:** change a part and the score follows, and the other way round | |
@@ -54,9 +54,9 @@ You asked for this order on 31 December 2026. Your goal is that a MuseScore file
 ## 1.2: Missing signs and text in the score
 
 - **Signs:** 8va lines, tremolos, arpeggios, glissandos, accidentals on ornaments, breath marks, second verses, fingerings, playing techniques, pedal marks and quintuplets.
-- **Proposed: typing in the score** instead of in a pop-up, for lyrics, chord symbols, title, composer, tempos and free text. Key, time, transpose and go to keep their window. Typing many words at once stays possible.
-- **Proposed: text that snaps above bars,** for one instrument or for everybody.
-- You asked for the two text features after the other updates. I suggest them here, because free text is new in 1.2 and would otherwise get a pop-up that is replaced later. If 1.2 gets too large to test at once, it becomes two versions.
+- **Typing in the score** instead of in a pop-up, for lyrics, chord symbols, title, composer, tempos and free text. Key, time, transpose and go to keep their window. Typing many words at once stays possible.
+- **Text that snaps above bars,** for one instrument or for everybody.
+- You approved the two text features for this version on 1 January 2027. Free text is new in 1.2 and would otherwise get a pop-up that is replaced later. If 1.2 gets too large to test at once, it becomes two versions.
 
 ## 1.3: Better sounds
 

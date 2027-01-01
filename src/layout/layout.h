@@ -28,6 +28,7 @@ struct Glyph {
     Id event = 0; // 0 for clefs and the like
     double scale = 1;
     Tone tone = 0;
+    double turn = 0; // around its origin, in degrees clockwise
 };
 
 struct Line {
@@ -101,10 +102,24 @@ struct System {
     struct Lines {
         double chords = 0;
         double dynamics = 0;
-        std::array<double, maxVoices> lyrics = {}; // by voice
+        std::array<double, maxVoices> lyrics = {}; // the first verse, by voice
+        double ottavaAbove = 0;
+        double ottavaBelow = 0;
+        double texts = 0;
+        double pedal = 0;
     };
     std::vector<Lines> lines = {}; // by staff
-    double tempo = 0;              // and rehearsal marks
+    double tempo = 0;              // and rehearsal marks and texts for everybody
+};
+
+constexpr double verseDistance = 2.5; // from one verse to the next
+
+// Where a text stands, or would stand.
+struct TextPlace {
+    Point at;
+    Label::Align align = Label::Left;
+    double size = 2;
+    bool bold = false;
 };
 
 struct Layout {
@@ -126,6 +141,8 @@ struct Layout {
     int pages = 1;
     double pageHeight = 0;
     bool fits = true; // false if a system is higher than a page
+    TextPlace title; // also if there is none
+    TextPlace composer;
 
     // The slot at or just before a moment. nullptr if there is none.
     const Slot* slotAt(int staff, Moment at, int voice = 0) const;
@@ -144,6 +161,10 @@ struct Layout {
     };
     // Of one voice, or else of the voice whose note is nearest.
     std::optional<Hit> hitTest(Point p, std::optional<int> voice = {}) const;
+
+    // Where a text of this kind stands or would stand: a lyric, a chord symbol, a text, a tempo or a fingering.
+    TextPlace textPlace(const MarkRef& ref) const;
+    const PlacedMark* placedMark(const MarkRef& ref) const;
 
     // The marking at a point, or nullptr.
     const PlacedMark* markAt(Point p) const;

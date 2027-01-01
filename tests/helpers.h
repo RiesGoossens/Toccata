@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include "input/input.h"
 #include "model/instruments.h"
 
@@ -81,9 +82,15 @@ inline std::string problemsIn(const Score& score)
                     if (event.triplet && event.triplet != lastTriplet && triplets.count(event.triplet))
                         out += where + " has a triplet in pieces; ";
                     lastTriplet = event.triplet;
+                    if ((event.tupletNotes != 3 && event.tupletNotes != 5) || (!event.triplet && event.tupletNotes != 3))
+                        out += where + " has a wrong tuplet; ";
+                    for (const unsigned group : {ornaments, tremolos, arpeggios, breaths}) {
+                        if (std::popcount(event.articulations & group) > 1)
+                            out += where + " has two signs for one; ";
+                    }
                     if (event.triplet)
                         triplets[event.triplet] += event.length();
-                    if (event.isRest() && (event.articulations || event.slurStart || event.slurEnd || !event.lyric.empty() || !event.graces.empty()))
+                    if (event.isRest() && (event.articulations || event.slurStart || event.slurEnd || event.verseCount() || !event.fingering.empty() || event.ornamentAbove || event.ornamentBelow || !event.graces.empty()))
                         out += where + " has a marked rest; ";
                 }
                 for (const auto& [id, length] : triplets) {
@@ -132,7 +139,7 @@ inline std::string problemsIn(const Score& score)
                 lastClef = change.at;
             }
             for (const Mark& mark : staff->bars[bar]->marks) {
-                if (mark.at < last || mark.at >= score.barInfo[bar].length() || (mark.isHairpin() != (mark.length > Fraction(0))))
+                if (mark.at < last || mark.at >= score.barInfo[bar].length() || (mark.hasLength() != (mark.length > Fraction(0))))
                     out += staff->instrument.name + " has a mark in the wrong place; ";
                 last = mark.at;
             }

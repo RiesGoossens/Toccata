@@ -1,6 +1,7 @@
 #include "input/input.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace toccata {
 
@@ -28,6 +29,7 @@ void InputEngine::reset()
     m_actionKeys.clear();
     m_count.clear();
     m_prompt = PromptKind::None;
+    m_text.reset();
 }
 
 std::string InputEngine::pendingText() const
@@ -92,8 +94,12 @@ std::vector<std::string> InputEngine::keysFor(const std::string& command, const 
 
 void InputEngine::press(const std::string& key)
 {
-    if (m_prompt != PromptKind::None)
-        return; // the text box has the keyboard
+    if (m_prompt != PromptKind::None) {
+        // The text has the keyboard. What cannot be text, such as Ctrl+S, comes after it.
+        const bool command = key.starts_with("Ctrl+") || key.starts_with("Alt+") || (key.size() > 1 && key[0] == 'F');
+        if (!m_text || !command || !finishTyping())
+            return;
+    }
     say("");
     if (m_action) {
         pressAfterAction(key);
@@ -120,6 +126,8 @@ void InputEngine::press(const std::string& key)
 
 void InputEngine::run(const std::string& command, const Args& args)
 {
+    if (!finishTyping())
+        return;
     reset();
     say("");
     if (const Command* found = m_commands.find(command))
@@ -159,7 +167,7 @@ void InputEngine::pressAfterAction(const std::string& key)
     const Command* command = m_action;
     if (command->prompt != PromptKind::None) {
         m_args = args;
-        m_prompt = command->prompt;
+        askNow();
         return;
     }
     reset();
@@ -187,7 +195,13 @@ void InputEngine::start(const Command& command, const Args& args, const std::str
     m_args = args;
     m_actionKeys = keys;
     if (!waitForTarget)
-        m_prompt = command.prompt;
+        askNow();
+}
+
+void InputEngine::askNow()
+{
+    m_prompt = m_action->prompt;
+    m_text = ScoreText::begin(m_editor, m_prompt, m_args);
 }
 
 void InputEngine::execute(const Command& command, const Args& args)
@@ -206,6 +220,64 @@ void InputEngine::submitPrompt(const std::string& text)
     say(result.message, !result.ok);
     if (result.ok)
         reset(); // otherwise the question stays open so the user can correct the text
+}
+
+bool InputEngine::type(const std::string& text)
+{
+    say("");
+    return m_text && m_text->type(text);
+}
+
+bool InputEngine::moveTyping(int by)
+{
+    return m_text && m_text->move(by);
+}
+
+Score InputEngine::preview() const
+{
+    if (!m_text || !m_text->changed())
+        return m_editor.score();
+    for (const std::string& text : {m_text->text(), m_text->textWithoutWord()}) {
+        Editor trial(m_editor.score());
+        trial.doc = m_editor.doc;
+        trial.mode = m_editor.mode;
+        Args args = m_args;
+        args.set(m_action->promptArg, text);
+        if (m_action->run(trial, args).ok)
+            return trial.score();
+    }
+    return m_editor.score();
+}
+
+bool InputEngine::finishTyping()
+{
+    if (!m_text)
+        return true;
+    if (!m_text->changed()) {
+        cancelPrompt();
+        return true;
+    }
+    Args args = m_args;
+    args.set(m_action->promptArg, m_text->text());
+    const Result result = m_commands.execute(m_editor, m_action->id, args);
+    say(result.message, !result.ok);
+    if (result.ok)
+        reset();
+    return result.ok;
+}
+
+void InputEngine::typeVerse(int by)
+{
+    if (!m_text || !m_text->hasVerses())
+        return;
+    const int verse = m_text->verse() + by;
+    if (verse < 0 || verse >= mostVerses)
+        return;
+    const Command* command = m_action;
+    Args args = m_args;
+    args.set("verse", std::to_string(verse + 1));
+    if (finishTyping())
+        start(*command, args, command->title);
 }
 
 void InputEngine::chooseSendTarget(int staff)

@@ -26,7 +26,7 @@ public:
         const Moment at = place();
         const Fraction length = lengths();
         const Moment end = advance(score, at, length);
-        switch (pick(32)) {
+        switch (pick(39)) {
         case 0: {
             const Range range = wholeTriplets(score, {staff, at, end, pick(3 - staff), only});
             const int to = pick(3);
@@ -67,7 +67,7 @@ public:
             break;
         }
         case 8:
-            if (auto changed = toggleTriplet(score, staff, voice, startAt(staff, voice, at)))
+            if (auto changed = toggleTriplet(score, staff, voice, startAt(staff, voice, at), pick(3) ? 3 : 5))
                 score = std::move(*changed);
             break;
         case 9: score = withLength(score, staff, voice, startAt(staff, voice, at), duration()); break;
@@ -104,7 +104,7 @@ public:
             break;
         }
         case 17:
-            if (auto written = writeNote(score, staff, voice, at, {NoteValue(pick(6)), 0}, true, {{{pick(7), 0, 5}}}))
+            if (auto written = writeNote(score, staff, voice, at, {NoteValue(pick(6)), 0}, pick(2) ? 3 : 5, {{{pick(7), 0, 5}}}))
                 score = std::move(written->score);
             break;
         case 18: {
@@ -146,6 +146,32 @@ public:
                 score = withoutMark(score, mark);
             break;
         }
+        case 25: {
+            // One of the other signs, in place of the others of its kind.
+            const unsigned sign = Tremolo1 << pick(14);
+            score = mapNotes(score, {staff, at, end, 0, only}, [&](Event& e, int, Moment) {
+                if (!(sign & arpeggios) || e.notes.size() > 1)
+                    e.articulations = (e.articulations & ~groupOf(sign)) | sign;
+            });
+            break;
+        }
+        case 26:
+            score = mapNotes(score, {staff, at, end, 0, only}, [&](Event& e, int, Moment) {
+                if (e.articulations & ornaments)
+                    (pick(2) ? e.ornamentAbove : e.ornamentBelow) = pick(3) ? std::optional(pick(3) - 1) : std::nullopt;
+            });
+            break;
+        case 27: score = withLyrics(score, staff, voice, at, {"Ky-", "ri-", "e"}, 1 + pick(3)).score; break;
+        case 28:
+            if (auto fingered = withFingerings(score, staff, voice, at, pick(3) ? "1 2+4 _ p" : ""))
+                score = std::move(fingered->score);
+            break;
+        case 29:
+            score = pick(3) ? withLine(score, staff, at, end, Mark::Ottava, std::array{"8va", "8vb", "15ma", "15mb"}[size_t(pick(4))])
+                            : withLine(score, staff, at, end, Mark::Pedal, "");
+            break;
+        case 30: score = withText(score, staff, at, pick(3) ? "pizz." : ""); break;
+        case 31: score.barInfo[size_t(at.bar)].text = pick(3) ? "With energy" : ""; break;
         default: {
             std::vector<NewNote> notes;
             if (pick(4))

@@ -45,9 +45,36 @@ struct Note {
 enum Articulation : unsigned {
     Staccato = 1, Tenuto = 2, Accent = 4, Marcato = 8, Fermata = 16,
     // Ornaments. A mordent goes down and has a stroke through it; a short trill goes up.
-    Trill = 32, Turn = 64, InvertedTurn = 128, Mordent = 256, ShortTrill = 512
+    Trill = 32, Turn = 64, InvertedTurn = 128, Mordent = 256, ShortTrill = 512,
+    // Strokes through the stem: the note is repeated in eighths, sixteenths or thirty-seconds.
+    Tremolo1 = 1 << 10, Tremolo2 = 1 << 11, Tremolo3 = 1 << 12,
+    Arpeggio = 1 << 13, ArpeggioUp = 1 << 14, ArpeggioDown = 1 << 15,
+    Glissando = 1 << 16, // a line to the next note
+    BreathMark = 1 << 17, Caesura = 1 << 18, // after the note
+    // Playing techniques. Stopped is a plus sign: for strings, it is pizzicato with the left hand.
+    DownBow = 1 << 19, UpBow = 1 << 20, Harmonic = 1 << 21, Stopped = 1 << 22, SnapPizzicato = 1 << 23
 };
-constexpr unsigned ornaments = Trill | Turn | InvertedTurn | Mordent | ShortTrill; // a note has one at most
+constexpr unsigned ornaments = Trill | Turn | InvertedTurn | Mordent | ShortTrill;
+constexpr unsigned tremolos = Tremolo1 | Tremolo2 | Tremolo3;
+constexpr unsigned arpeggios = Arpeggio | ArpeggioUp | ArpeggioDown;
+constexpr unsigned breaths = BreathMark | Caesura;
+constexpr unsigned techniques = DownBow | UpBow | Harmonic | Stopped | SnapPizzicato;
+constexpr unsigned everySign = (1u << 24) - 1;
+// These belong to the note itself and have no height of their own.
+constexpr unsigned fixedSigns = tremolos | arpeggios | Glissando;
+// The signs that one sign takes the place of, with itself: a note has one ornament at most.
+constexpr unsigned groupOf(unsigned sign)
+{
+    for (unsigned group : {ornaments, tremolos, arpeggios, breaths, unsigned(DownBow | UpBow)}) {
+        if (sign & group)
+            return group;
+    }
+    return sign;
+}
+
+// The notes of a triplet sound for two thirds of their written length, those of a quintuplet for four fifths.
+constexpr int normalCount(int notes) { return notes == 3 ? 2 : 4; }
+constexpr int mostVerses = 8;
 
 // A small note or chord before a note. It takes no time of its own in the bar.
 struct Grace {
@@ -61,8 +88,8 @@ struct Event {
     Id id = 0;
     Duration duration;       // as written
     std::vector<Note> notes; // empty for a rest, otherwise sorted from low to high
-    // The notes of one triplet stand together and share this ID. They sound for two thirds of their
-    // written length. A triplet's whole length is always a multiple of a 64th.
+    // The notes of one triplet, or a group like it, stand together and share this ID. Its whole length is
+    // always a multiple of a 64th.
     Id triplet = 0;
     // Only notes and chords have these.
     unsigned articulations = 0;
@@ -74,6 +101,33 @@ struct Event {
     // How far markings are above their standard height, in steps of half a staff space.
     int lyricLift = 0;
     std::map<unsigned, int> lifts = {}; // by Articulation; those at their standard height are left out
+    int tupletNotes = 3; // what kind of group `triplet` is: 3 for a triplet, 5 for a quintuplet
+    std::vector<std::string> verses = {}; // the syllables of the second verse and on; the last is not empty
+    std::string fingering = {}; // "1", or "1+3" from the lowest note up
+    int fingeringLift = 0;
+    // Accidentals above and below the ornament, for the notes that it adds. None means as in the key.
+    std::optional<int> ornamentAbove = {};
+    std::optional<int> ornamentBelow = {};
+
+    int verseCount() const { return verses.empty() ? !lyric.empty() : int(verses.size()) + 1; }
+    std::string lyricOf(int verse) const
+    {
+        return verse == 0 ? lyric : verse <= int(verses.size()) ? verses[size_t(verse) - 1] : std::string();
+    }
+    void setLyric(int verse, const std::string& text)
+    {
+        if (verse == 0) {
+            lyric = text;
+        } else {
+            if (int(verses.size()) < verse)
+                verses.resize(size_t(verse));
+            verses[size_t(verse) - 1] = text;
+        }
+        while (!verses.empty() && verses.back().empty())
+            verses.pop_back();
+        if (verseCount() == 0)
+            lyricLift = 0;
+    }
 
     int liftOf(unsigned articulation) const
     {
@@ -88,7 +142,8 @@ struct Event {
             lifts.erase(articulation);
     }
     bool isRest() const { return notes.empty(); }
-    Fraction length() const { return triplet ? duration.length() * Fraction(2, 3) : duration.length(); }
+    Fraction ratio() const { return triplet ? Fraction(normalCount(tupletNotes), tupletNotes) : Fraction(1); }
+    Fraction length() const { return duration.length() * ratio(); }
 };
 
 // Either no events, which is a whole-bar rest, or events that fill the bar exactly.
@@ -96,16 +151,20 @@ struct Voice {
     std::vector<Event> events;
 };
 
+// How many octaves the music sounds above what is on the page: 1 for "8va", -2 for "15mb". 0 for another text.
+int octavesOf(const std::string& ottava);
+
 // Something at a place in a bar, whether or not a note starts there.
 struct Mark {
-    enum Kind { Chord, Dynamic, Crescendo, Diminuendo };
+    enum Kind { Chord, Dynamic, Crescendo, Diminuendo, Ottava, Pedal, Text };
     Kind kind = Chord;
     Fraction at;
-    std::string text = {}; // "Bbm7", "mf"
-    Fraction length = 0;   // of a crescendo or diminuendo, which can go past the barline
+    std::string text = {}; // "Bbm7", "mf", "8va", "pizz."
+    Fraction length = 0;   // of a hairpin, an 8va line or a pedal, which can go past the barline
     int lift = 0;          // above its standard height, in steps of half a staff space
 
     bool isHairpin() const { return kind == Crescendo || kind == Diminuendo; }
+    bool hasLength() const { return isHairpin() || kind == Ottava || kind == Pedal; }
     friend bool operator==(const Mark&, const Mark&) = default;
 };
 
@@ -150,6 +209,8 @@ struct BarInfo {
     Jump jump = Jump::None;     // after this bar
     int tempoLift = 0;          // above the standard height, in steps of half a staff space
     int rehearsalLift = 0;
+    std::string text = {};      // above the bar, for everybody
+    int textLift = 0;
 
     Fraction length() const { return shorter > Fraction(0) ? shorter : fullLength(); }
     Fraction fullLength() const { return {beats, beatUnit}; }
@@ -228,6 +289,8 @@ struct Score {
     // The clef that a note at a moment has, and the clef just before that.
     Clef clefAt(int staff, const Moment& at) const;
     Clef clefBefore(int staff, const Moment& at) const;
+    // The octaves that an 8va line or the like takes off the page there.
+    int octavesAt(int staff, const Moment& at) const;
     // The staff position of the middle line there, in terms of written() pitches.
     int middleLineAt(int staff, const Moment& at) const;
     int middleLineWith(int staff, Clef clef) const;
@@ -287,7 +350,7 @@ Fraction distance(const Score& score, Moment from, Moment to);
 
 // Musical content of one staff as text, for tests and debugging:
 // "C5/4 D5/4 r/2 | [C4 E4]/1 | -", where "-" is a whole-bar rest and "~" a tie.
-// Notes in braces are a triplet, parentheses are slurs, and <D5 E5> are grace notes.
+// Notes in braces are a triplet, or after "5:" a quintuplet. Parentheses are slurs, and <D5 E5> are grace notes.
 std::string describeStaff(const Score& score, int staff, int voice = 0);
 
 } // namespace toccata

@@ -32,6 +32,14 @@ class ScoreView : public QQuickPaintedItem {
     // Where the cursor is in this item, to keep other things away from it.
     Q_PROPERTY(QRectF cursorArea READ cursorArea NOTIFY scrollChanged)
 
+    // The text field for what is typed in the score: what it has to cover, in item coordinates, where
+    // on the baseline the text stands, and how.
+    Q_PROPERTY(QRectF typingArea READ typingArea NOTIFY scrollChanged)
+    Q_PROPERTY(QPointF typingAt READ typingAt NOTIFY scrollChanged)
+    Q_PROPERTY(double typingSize READ typingSize NOTIFY scrollChanged)
+    Q_PROPERTY(bool typingBold READ typingBold NOTIFY scrollChanged)
+    Q_PROPERTY(int typingAlign READ typingAlign NOTIFY scrollChanged) // 0 left, 1 centre, 2 right
+
 public:
     explicit ScoreView(QQuickItem* parent = nullptr);
 
@@ -45,6 +53,11 @@ public:
     QPointF scroll() const { return m_scroll; }
     QSizeF content() const;
     QRectF cursorArea() const;
+    QRectF typingArea() const;
+    QPointF typingAt() const { return m_typing ? toItem(m_typing->at) : QPointF(); }
+    double typingSize() const { return m_typing ? m_typing->size * space() : 0; }
+    bool typingBold() const { return m_typing && m_typing->bold; }
+    int typingAlign() const { return m_typing ? int(m_typing->align) : 0; }
     Q_INVOKABLE void scrollTo(QPointF corner);
 
     void paint(QPainter* painter) override;
@@ -121,6 +134,7 @@ private:
         MarkRef shown;
     };
     std::optional<Held> m_held;
+    std::optional<TextPlace> m_typing; // where the text that is typed stands
     int m_wheel = 0;
     QColor m_desk = Qt::lightGray;
     QColor m_edge = Qt::gray;
